@@ -19,6 +19,12 @@ A saved signup remains successful if email is unavailable. Provider acceptance i
 
 The daily attempt budget defaults to 40 for these receipts, bounded to 100; it is not a global Resend account budget. Authentication and other sends consume the same provider quota. Recheck current free-tier limits and leave headroom. The confirmation trigger queues one job per inserted email; duplicate submissions do not change an existing request or send another receipt.
 
+## Daily owner summary
+
+Apply `20261128140000_waitlist_owner_digest.sql`, then set `WAITLIST_OWNER_DIGEST_ENABLED=true` and `WAITLIST_OWNER_DIGEST_TO` to the owner's chosen inbox in the **waitlist website's server environment**. This uses the same verified sender, Resend key and scheduler URL/secret as receipts. The recipient must stay the same during a day's retry window; a change is best made between scheduled windows. Enable it only after the rest of the mail settings are in place.
+
+The first scheduled attempt is at 08:07 South African time. It reports the count of saved signups for the previous local calendar day, including zero, and links to the protected waitlist dashboard. Names, addresses and phone numbers stay in the dashboard. Later runs that morning check the same summary; the database records when the email provider accepts it and skips subsequent sends. Schedules may be delayed. A manual run checks the same report and does not resend a completed one. No historical digests are backfilled. Keep extra headroom for the daily summary in the Resend quota.
+
 ## Hosting and domain plan
 
 One registered domain can serve four separately deployed applications:

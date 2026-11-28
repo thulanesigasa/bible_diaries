@@ -1,0 +1,25 @@
+name: Daily waitlist owner summary
+on:
+  schedule:
+    # From 08:07 SAST. Later runs retry if the one daily email was not accepted.
+    - cron: '7,27,47 6-9 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: waitlist-owner-digest
+  cancel-in-progress: false
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Send the previous day's summary if due
+        run: node scripts/drain-waitlist-mail.mjs owner-digest
+        env:
+          WAITLIST_MAIL_CRON_URL: ${{ vars.WAITLIST_MAIL_CRON_URL }}
+          WAITLIST_MAIL_CRON_SECRET: ${{ secrets.WAITLIST_MAIL_CRON_SECRET }}

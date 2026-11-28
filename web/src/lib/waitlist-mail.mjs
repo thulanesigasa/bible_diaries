@@ -1,9 +1,11 @@
 import {timingSafeEqual} from 'node:crypto';
 import {waitlistEnabled} from './deployment.mjs';
 import {PROJECT_URL} from './waitlist.mjs';
+import {sendOwnerDigest} from './waitlist-owner-digest.mjs';
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mailbox=value=>typeof value==='string'&&value.length<255&&/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value);
-export function mailConfigured(env){return waitlistEnabled(env)&&env.WAITLIST_CONFIRMATION_EMAILS==='true'&&env.SUPABASE_URL===PROJECT_URL&&!!env.SUPABASE_SERVICE_ROLE_KEY&&!!env.RESEND_API_KEY&&mailbox(env.WAITLIST_MAIL_FROM)&&/@(?:[a-z0-9-]+\.)*biblediaries\.co\.za$/i.test(env.WAITLIST_MAIL_FROM)&&mailbox(env.WAITLIST_MAIL_REPLY_TO);}
+function senderConfigured(env){return waitlistEnabled(env)&&env.SUPABASE_URL===PROJECT_URL&&!!env.SUPABASE_SERVICE_ROLE_KEY&&!!env.RESEND_API_KEY&&mailbox(env.WAITLIST_MAIL_FROM)&&/@(?:[a-z0-9-]+\.)*biblediaries\.co\.za$/i.test(env.WAITLIST_MAIL_FROM)&&mailbox(env.WAITLIST_MAIL_REPLY_TO);}
+export function mailConfigured(env){return senderConfigured(env)&&env.WAITLIST_CONFIRMATION_EMAILS==='true';}
 export function confirmationEmail(job,env){
  const name=typeof job.first_name==='string'?job.first_name.slice(0,80).trim():'';
  const support=env.WAITLIST_MAIL_REPLY_TO;
@@ -44,9 +46,10 @@ export function confirmationEmail(job,env){
 </td></tr></table></body></html>`;
  return {from:`Bible Diaries <${env.WAITLIST_MAIL_FROM}>`,reply_to:support,to:[job.email],subject,text,html};
 }
+const privateMailRpc=(env,fetcher)=>async(name,body)=>{const r=await fetcher(`${PROJECT_URL}/rest/v1/rpc/${name}`,{method:'POST',headers:{'Content-Type':'application/json',apikey:env.SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`},body:JSON.stringify(body),signal:AbortSignal.timeout(5000),cache:'no-store'});if(!r.ok)throw Error('Mail queue unavailable');return r.json();};
 export async function drainConfirmationQueue({env=process.env,fetcher=fetch,limit=1}={}){
  const stats={sent:0,retry:0,failed:0};if(!mailConfigured(env))return {...stats,disabled:true};
- const rpc=async(name,body)=>{const r=await fetcher(`${PROJECT_URL}/rest/v1/rpc/${name}`,{method:'POST',headers:{'Content-Type':'application/json',apikey:env.SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`},body:JSON.stringify(body),signal:AbortSignal.timeout(5000),cache:'no-store'});if(!r.ok)throw Error('Mail queue unavailable');return r.json();};
+ const rpc=privateMailRpc(env,fetcher);
  for(let index=0;index<Math.min(Math.max(limit,1),5);index++){
   const job=await rpc('claim_waitlist_confirmation',{p_daily_limit:Math.min(100,Math.max(1,Number(env.WAITLIST_MAIL_DAILY_LIMIT)||40))});if(!job)break;
   let outcome='retry',provider=null,delay=Math.min(3600,60*2**job.attempts);
@@ -64,8 +67,16 @@ export async function drainConfirmationQueue({env=process.env,fetcher=fetch,limi
 }
 export async function handleMailCron(request,{env=process.env,fetcher=fetch}={}){
  const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
- if(!mailConfigured(env)||typeof env.WAITLIST_MAIL_CRON_SECRET!=='string'||env.WAITLIST_MAIL_CRON_SECRET.length<32)return Response.json({error:'Mail service unavailable'},{status:503,headers});
+ const digest=request.headers.get('x-waitlist-mail-job')==='owner-digest';
+ if(typeof env.WAITLIST_MAIL_CRON_SECRET!=='string'||env.WAITLIST_MAIL_CRON_SECRET.length<32)return Response.json({error:'Mail service unavailable'},{status:503,headers});
  const received=Buffer.from(request.headers.get('authorization')||''),expected=Buffer.from('Bearer '+env.WAITLIST_MAIL_CRON_SECRET);
  if(received.length!==expected.length||!timingSafeEqual(received,expected))return Response.json({error:'Unauthorized'},{status:401,headers});
+ if(digest){
+  if(env.WAITLIST_OWNER_DIGEST_ENABLED!=='true')return Response.json({disabled:true},{headers});
+  if(!senderConfigured(env)||!mailbox(env.WAITLIST_OWNER_DIGEST_TO))return Response.json({error:'Mail service unavailable'},{status:503,headers});
+  try{return Response.json(await sendOwnerDigest({env,fetcher,rpc:privateMailRpc(env,fetcher)}),{headers});}
+  catch{return Response.json({error:'Mail processing unavailable'},{status:503,headers});}
+ }
+ if(!mailConfigured(env))return Response.json({error:'Mail service unavailable'},{status:503,headers});
  try{return Response.json(await drainConfirmationQueue({env,fetcher,limit:1}),{headers});}catch{return Response.json({error:'Mail processing unavailable'},{status:503,headers});}
 }
