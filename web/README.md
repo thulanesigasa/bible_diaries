@@ -71,7 +71,7 @@ Never prefix server secrets with `NEXT_PUBLIC_`. Never commit `.env.local`. The 
 
 On Vercel use `x-vercel-forwarded-for`; on Cloudflare use `cf-connecting-ip`. Confirm your host replaces the selected header instead of forwarding untrusted client input. The handler rejects missing or multi-value IP headers. When testing locally, send a single valid IP in your configured header using a local request client; do not configure a public production host to trust an arbitrary visitor header.
 
-Rate limits allow five validated submissions per hashed IP per 15-minute window, shared across server instances. Repeat email submissions return the same success response and leave the initial consent/platform unchanged. There are no public read/write policies or RPC permissions for anonymous or signed-in visitors. The server alone calls the RPC with its secret. Raw IPs are not stored by the waitlist schema. A successful response means the database committed the request; it does not send an email.
+Rate limits allow five validated submissions per hashed IP per 15-minute window, shared across server instances. Repeat email submissions return the same success response and leave the initial consent/platform unchanged. There are no public read/write policies or RPC permissions for anonymous or signed-in visitors. The server alone calls the RPC with its secret. Raw IPs are not stored by the waitlist schema. A successful response means the database committed the request. A new signup also queues a receipt that the server can send through Resend when configured. The receipt confirms the waiting-list signup without verifying ownership of the address.
 
 ## Subscriber management
 
@@ -79,7 +79,7 @@ The protected dashboard at **`/admin`** shows signup totals, daily growth and pl
 
 Use the Supabase dashboard with authorised access when individual records need to be viewed or corrected in `public.bible_diaries_waitlist`. No subscriber list or service-role key is exposed to the website. Platform values are `android`, `huawei`, `ios` and `any`.
 
-Removal and correction requests go to the support address already used in the app: `support@ts-industries.com`. Process requests from the registered address, remove the record in the dashboard and exclude it from future launch mailings. Review and remove unneeded records after launch communications. An email delivery provider and automated mailing campaign are not included; configure them separately before sending launch emails.
+Removal and correction requests go to the support address already used in the app: `support@ts-industries.com`. Process requests from the registered address, remove the record in the dashboard and exclude it from future launch mailings. Review and remove unneeded records after launch communications. The receipt uses Resend when configured; the separate launch announcement is not sent automatically. See [waiting-list email setup](../docs/EMAIL_AND_LIVE_ACTIVITY.md#activate-waiting-list-email).
 
 ## Verify
 

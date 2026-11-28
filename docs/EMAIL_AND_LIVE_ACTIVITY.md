@@ -13,9 +13,17 @@ These are foreground in-app alerts, not operating-system push notifications when
 5. Set repository variable `WAITLIST_MAIL_CRON_URL=https://waiting.biblediaries.co.za/api/internal/waitlist-mail` and repository secret `WAITLIST_MAIL_CRON_SECRET` matching the server value. The retry workflow drains one due job about every 20 minutes; GitHub schedules may be delayed/disabled for inactive repositories. A Cloudflare scheduled Worker can call the same endpoint instead. Missing configuration is a safe no-op.
 6. Run a consented new signup, check the saved request and private job, verify the provider accepted the email, and check receipt delivery in the intended inbox. Test a duplicate, provider failure/retry and a real reply/unsubscribe request. Confirm Auth email also works. Do not email all historical signups as a test.
 
+The receipt is addressed to the email supplied on the form, with a Bible Diaries sender and the monitored support mailbox as Reply-To. It uses the website logo, brand colours, a plain-text fallback and reply-based unsubscribe instructions. The launch announcement is a separate send to the current consented list. It does not go out automatically when a store release happens.
+
 A saved signup remains successful if email is unavailable. Provider acceptance is not proof of inbox delivery or ownership. Durable jobs use leases, bounded retries and a stable provider idempotency key. Retries stop within 23 hours of first attempt (inside the provider's 24-hour idempotency window), or after six attempts. Jobs awaiting their first attempt remain queued. Removing a waiting-list row cascades its receipt job. Monitor pending/failed counts server-side and investigate without logging recipients or credentials. Delivery/bounce webhook processing and automatic suppression are not implemented here; review provider delivery reports, remove invalid recipients and implement verified webhook handling before bulk announcements.
 
 The daily attempt budget defaults to 40 for these receipts, bounded to 100; it is not a global Resend account budget. Authentication and other sends consume the same provider quota. Recheck current free-tier limits and leave headroom. The confirmation trigger queues one job per inserted email; duplicate submissions do not change an existing request or send another receipt.
+
+## Daily owner summary
+
+Apply `20261128140000_waitlist_owner_digest.sql`, then set `WAITLIST_OWNER_DIGEST_ENABLED=true` and `WAITLIST_OWNER_DIGEST_TO` to the owner's chosen inbox in the **waitlist website's server environment**. This uses the same verified sender, Resend key and scheduler URL/secret as receipts. The recipient must stay the same during a day's retry window; a change is best made between scheduled windows. Enable it only after the rest of the mail settings are in place.
+
+The first scheduled attempt is at 08:07 South African time. It reports the count of saved signups for the previous local calendar day, including zero, and links to the protected waitlist dashboard. Names, addresses and phone numbers stay in the dashboard. Later runs that morning check the same summary; the database records when the email provider accepts it and skips subsequent sends. Schedules may be delayed. A manual run checks the same report and does not resend a completed one. No historical digests are backfilled. Keep extra headroom for the daily summary in the Resend quota.
 
 ## Hosting and domain plan
 

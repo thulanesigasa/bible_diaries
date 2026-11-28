@@ -1,18 +1,55 @@
 import {timingSafeEqual} from 'node:crypto';
 import {waitlistEnabled} from './deployment.mjs';
 import {PROJECT_URL} from './waitlist.mjs';
+import {sendOwnerDigest} from './waitlist-owner-digest.mjs';
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mailbox=value=>typeof value==='string'&&value.length<255&&/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value);
-export function mailConfigured(env){return waitlistEnabled(env)&&env.WAITLIST_CONFIRMATION_EMAILS==='true'&&env.SUPABASE_URL===PROJECT_URL&&!!env.SUPABASE_SERVICE_ROLE_KEY&&!!env.RESEND_API_KEY&&mailbox(env.WAITLIST_MAIL_FROM)&&/@(?:[a-z0-9-]+\.)*biblediaries\.co\.za$/i.test(env.WAITLIST_MAIL_FROM)&&mailbox(env.WAITLIST_MAIL_REPLY_TO);}
+function senderConfigured(env){return waitlistEnabled(env)&&env.SUPABASE_URL===PROJECT_URL&&!!env.SUPABASE_SERVICE_ROLE_KEY&&!!env.RESEND_API_KEY&&mailbox(env.WAITLIST_MAIL_FROM)&&/@(?:[a-z0-9-]+\.)*biblediaries\.co\.za$/i.test(env.WAITLIST_MAIL_FROM)&&mailbox(env.WAITLIST_MAIL_REPLY_TO);}
+export function mailConfigured(env){return senderConfigured(env)&&env.WAITLIST_CONFIRMATION_EMAILS==='true';}
 export function confirmationEmail(job,env){
- const name=typeof job.first_name==='string'?job.first_name.slice(0,80):'';
+ const name=typeof job.first_name==='string'?job.first_name.slice(0,80).trim():'';
  const support=env.WAITLIST_MAIL_REPLY_TO;
- const text=`Hi${name?' '+name:''},\n\nYou’re on the Bible Diaries waiting list. Your request for launch notifications has been recorded.\n\nBible Diaries is a space to reflect on Scripture, keep your personal diary and share encouragement with others. Google Play and Huawei AppGallery are planned first, with Apple App Store later. There is no guaranteed release date.\n\nThis does not create an app account or verify ownership of this email address.\n\nIf you didn’t request this or want to leave the list, reply to this email with “Unsubscribe”, or contact ${support}.\n\nThe Bible Diaries team`;
- return {from:`Bible Diaries <${env.WAITLIST_MAIL_FROM}>`,reply_to:support,to:[job.email],subject:'You’re on the Bible Diaries waiting list',text,html:`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your Bible Diaries waiting-list request</title></head><body style="margin:0;background:#f5f9fc;color:#172033;font-family:Arial,sans-serif"><main style="max-width:560px;margin:30px auto;background:white;padding:32px;border-top:4px solid #0284c7"><p style="font-size:13px;color:#0369a1;font-weight:bold">BIBLE DIARIES</p><h1 style="font-size:28px;line-height:1.25">There’s room for your story.</h1>${text.split('\n\n').map(p=>`<p style="font-size:15px;line-height:1.7">${escapeHtml(p).replace(/\n/g,'<br>')}</p>`).join('')}<p style="font-size:12px;color:#64748b">This receipt confirms a saved waiting-list request, not an app account or store release.</p></main></body></html>`};
+ const subject='You’re on the Bible Diaries waiting list';
+ const greeting=name?`Hi ${name},`:'Hi there,';
+ const intro='Your spot on the Bible Diaries waiting list is confirmed. We’ll email this address when the app launches.';
+ const stores='Google Play and Huawei AppGallery are planned first, with Apple App Store to follow. We haven’t announced a release date yet.';
+ const account='Joining the waitlist does not create an app account or verify ownership of this email address.';
+ const unsubscribe=`If you didn’t sign up or no longer want launch updates, reply with “Unsubscribe” or email ${support}.`;
+ const site='https://biblediaries.co.za/';
+ const text=[greeting,intro,stores,`Explore Bible Diaries: ${site}`,account,unsubscribe,'The Bible Diaries team'].join('\n\n');
+ const html=`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(subject)}</title></head>
+<body style="margin:0;padding:0;background-color:#f2f7ff;color:#111827;font-family:Arial,Helvetica,sans-serif;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">Your spot is saved. We’ll email you when Bible Diaries launches.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f2f7ff;"><tr><td align="center" style="padding:24px 12px;">
+<!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0"><tr><td><![endif]-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background-color:#ffffff;border:1px solid #dbe7f9;border-radius:16px;">
+<tr><td style="padding:28px 24px 20px;border-top:5px solid #1d4ed8;">
+<table role="presentation" cellpadding="0" cellspacing="0"><tr>
+<td style="padding-right:10px;"><img src="https://waiting.biblediaries.co.za/logo.png" width="44" height="44" alt="" style="display:block;border:0;"></td>
+<td style="font-size:19px;line-height:24px;font-weight:bold;color:#111827;">Bible <span style="color:#1d4ed8;">Diaries</span></td>
+</tr></table>
+</td></tr>
+<tr><td style="padding:0 24px 24px;">
+<p style="margin:0 0 10px;color:#1d4ed8;font-size:12px;line-height:18px;font-weight:bold;letter-spacing:1px;">WAITLIST CONFIRMED</p>
+<h1 style="margin:0 0 20px;font-size:34px;line-height:1.15;color:#111827;">You’re on the list<span style="color:#db2777;">!</span></h1>
+<p style="margin:0 0 12px;font-size:16px;line-height:1.55;">${escapeHtml(greeting)}</p>
+<p style="margin:0 0 18px;font-size:16px;line-height:1.55;">${escapeHtml(intro)}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:14px 16px;background-color:#fff3f8;border-left:3px solid #f472b6;font-size:15px;line-height:1.55;"><strong>What happens next</strong><br>${escapeHtml(stores)}</td></tr></table>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:24px;"><tr><td bgcolor="#1d4ed8" style="background-color:#1d4ed8;border-radius:8px;"><a href="${site}" style="display:inline-block;padding:13px 20px;color:#ffffff;font-size:15px;font-weight:bold;text-decoration:none;">Explore Bible Diaries</a></td></tr></table>
+<p style="margin:24px 0 0;font-size:15px;line-height:1.55;">The Bible Diaries team</p>
+</td></tr>
+<tr><td style="padding:18px 24px;border-top:1px solid #dbe7f9;color:#475569;font-size:13px;line-height:1.6;">
+<p style="margin:0 0 8px;">${escapeHtml(account)}</p><p style="margin:0;">${escapeHtml(unsubscribe)}</p>
+</td></tr></table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr></table></body></html>`;
+ return {from:`Bible Diaries <${env.WAITLIST_MAIL_FROM}>`,reply_to:support,to:[job.email],subject,text,html};
 }
+const privateMailRpc=(env,fetcher)=>async(name,body)=>{const r=await fetcher(`${PROJECT_URL}/rest/v1/rpc/${name}`,{method:'POST',headers:{'Content-Type':'application/json',apikey:env.SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`},body:JSON.stringify(body),signal:AbortSignal.timeout(5000),cache:'no-store'});if(!r.ok)throw Error('Mail queue unavailable');return r.json();};
 export async function drainConfirmationQueue({env=process.env,fetcher=fetch,limit=1}={}){
  const stats={sent:0,retry:0,failed:0};if(!mailConfigured(env))return {...stats,disabled:true};
- const rpc=async(name,body)=>{const r=await fetcher(`${PROJECT_URL}/rest/v1/rpc/${name}`,{method:'POST',headers:{'Content-Type':'application/json',apikey:env.SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`},body:JSON.stringify(body),signal:AbortSignal.timeout(5000),cache:'no-store'});if(!r.ok)throw Error('Mail queue unavailable');return r.json();};
+ const rpc=privateMailRpc(env,fetcher);
  for(let index=0;index<Math.min(Math.max(limit,1),5);index++){
   const job=await rpc('claim_waitlist_confirmation',{p_daily_limit:Math.min(100,Math.max(1,Number(env.WAITLIST_MAIL_DAILY_LIMIT)||40))});if(!job)break;
   let outcome='retry',provider=null,delay=Math.min(3600,60*2**job.attempts);
@@ -30,8 +67,16 @@ export async function drainConfirmationQueue({env=process.env,fetcher=fetch,limi
 }
 export async function handleMailCron(request,{env=process.env,fetcher=fetch}={}){
  const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
- if(!mailConfigured(env)||typeof env.WAITLIST_MAIL_CRON_SECRET!=='string'||env.WAITLIST_MAIL_CRON_SECRET.length<32)return Response.json({error:'Mail service unavailable'},{status:503,headers});
+ const digest=request.headers.get('x-waitlist-mail-job')==='owner-digest';
+ if(typeof env.WAITLIST_MAIL_CRON_SECRET!=='string'||env.WAITLIST_MAIL_CRON_SECRET.length<32)return Response.json({error:'Mail service unavailable'},{status:503,headers});
  const received=Buffer.from(request.headers.get('authorization')||''),expected=Buffer.from('Bearer '+env.WAITLIST_MAIL_CRON_SECRET);
  if(received.length!==expected.length||!timingSafeEqual(received,expected))return Response.json({error:'Unauthorized'},{status:401,headers});
+ if(digest){
+  if(env.WAITLIST_OWNER_DIGEST_ENABLED!=='true')return Response.json({disabled:true},{headers});
+  if(!senderConfigured(env)||!mailbox(env.WAITLIST_OWNER_DIGEST_TO))return Response.json({error:'Mail service unavailable'},{status:503,headers});
+  try{return Response.json(await sendOwnerDigest({env,fetcher,rpc:privateMailRpc(env,fetcher)}),{headers});}
+  catch{return Response.json({error:'Mail processing unavailable'},{status:503,headers});}
+ }
+ if(!mailConfigured(env))return Response.json({error:'Mail service unavailable'},{status:503,headers});
  try{return Response.json(await drainConfirmationQueue({env,fetcher,limit:1}),{headers});}catch{return Response.json({error:'Mail processing unavailable'},{status:503,headers});}
 }
