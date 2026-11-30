@@ -9,18 +9,30 @@
     "start": "next start",
     "test": "node --test tests/*.test.mjs",
     "check:content": "node scripts/check-policy-content.mjs",
-    "test:site": "node tests/site.integration.mjs && node tests/admin.integration.mjs && node tests/domains.integration.mjs"
+    "test:site": "node tests/site.integration.mjs && node tests/admin.integration.mjs && node tests/domains.integration.mjs",
+    "dev:vinext": "vite dev --port 3001",
+    "build:vinext": "VINEXT_CLOUDFLARE=1 vite build",
+    "start:vinext": "vite preview",
+    "deploy:vinext": "VINEXT_CLOUDFLARE=1 vinext-cloudflare deploy"
   },
   "engines": {
     "node": ">=22.13.0"
   },
   "dependencies": {
+    "@vinext/cloudflare": "1.5.0",
     "libphonenumber-js": "1.13.15",
     "next": "16.4.3",
-    "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-server-dom-webpack": "19.3.1",
+    "vinext": "1.4.7"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.3.14"
+    "@cloudflare/vite-plugin": "2.0.0-rc.7",
+    "@electric-sql/pglite": "0.3.14",
+    "@vitejs/plugin-react": "6.3.0",
+    "@vitejs/plugin-rsc": "0.5.40",
+    "cf": "1.0.0-rc.7",
+    "vite": "8.3.0"
   }
 }
