@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 const config = {
   distDir: process.env.SITE_BUILD_DIR || '.next',
   outputFileTracingRoot: fileURLToPath(new URL('.', import.meta.url)),
-  output:'standalone',
+  output: process.env.VINEXT_CLOUDFLARE === '1' ? undefined : 'standalone',
   poweredByHeader: false,
   productionBrowserSourceMaps: false,
   async headers() {
