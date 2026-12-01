@@ -13,7 +13,8 @@
     "dev:vinext": "vite dev --port 3001",
     "build:vinext": "VINEXT_CLOUDFLARE=1 vite build",
     "start:vinext": "vite preview",
-    "deploy:vinext": "npm run build:vinext && node scripts/deploy-cloudflare.mjs"
+    "deploy:vinext": "npm run build:vinext && node scripts/deploy-cloudflare.mjs",
+    "deploy:vinext:admin": "BIBLE_DIARIES_WORKER_ROLE=admin npm run deploy:vinext"
   },
   "engines": {
     "node": ">=22.13.0"

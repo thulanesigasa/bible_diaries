@@ -5,6 +5,7 @@ import {
   getAdminUser,
   handleAdminLogin,
   handleAdminStats,
+  handleAdminUnsubscribes,
   handleAdminLogout,
   validateStats,
 } from "../src/lib/admin.mjs";
@@ -350,4 +351,17 @@ test("admin password-only, missing-factor and bad-code sessions never receive co
     assert.equal(r.headers.get("set-cookie"), null);
     assert.equal(revoked, true);
   }
+});
+
+test('unsubscribe activity is limited to signed-in admins and strips contact data', async () => {
+  assert.equal((await handleAdminUnsubscribes(null,{env,fetcher:()=>assert.fail('Unexpected fetch')})).status,401);
+  const recent=['2026-12-01T10:00:00Z'];
+  const result=await handleAdminUnsubscribes(token,{env,fetcher:async url=>{
+    if(url.endsWith('/auth/v1/user'))return Response.json(user);
+    if(url.endsWith('/rpc/session_is_active')||url.endsWith('/rpc/waitlist_is_admin'))return Response.json(true);
+    assert.ok(url.endsWith('/rpc/bible_diaries_waitlist_unsubscribe_activity'));
+    return Response.json({total:1,today:1,recent,email:'private@example.com'});
+  }});
+  assert.deepEqual(await result.json(),{total:1,today:1,recent});
+  assert.match(result.headers.get('cache-control'),/no-store/);
 });

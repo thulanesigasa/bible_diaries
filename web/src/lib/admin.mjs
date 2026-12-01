@@ -547,3 +547,17 @@ export async function handleAdminLogout(
   );
   return response;
 }
+
+export async function handleAdminUnsubscribes(token,{env=process.env,fetcher=fetch}={}) {
+  if(!await getAdminUser(token,{env,fetcher}))return privateReply(401,{error:'Sign in with an authorised waiting-list administrator account.'});
+  const unavailable=()=>privateReply(503,{error:'Unsubscribe activity is temporarily unavailable.'});
+  try{
+    const response=await rpc(adminConfiguration(env),'bible_diaries_waitlist_unsubscribe_activity',{},fetcher);
+    if(!response.ok)return unavailable();
+    const {total,today,recent}=await response.json();
+    if(!Number.isSafeInteger(total)||total<0||!Number.isSafeInteger(today)||today<0||today>total||
+       !Array.isArray(recent)||recent.length>20||recent.length>total||
+       recent.some(value=>typeof value!=='string'||!Number.isFinite(Date.parse(value))))return unavailable();
+    return privateReply(200,{total,today,recent});
+  }catch{return unavailable();}
+}
