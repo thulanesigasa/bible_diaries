@@ -26,7 +26,7 @@ export default async function RootLayout({children}) {
     {links.role!=='admin'&&<footer className="site-footer"><div className="wrap footer-top"><div><a href="/" className="brand"><Logo/><span>Bible <b>Diaries</b></span></a><p>Your faith. Your reflections.<br/>Our shared journey.</p><CookiePreferencesButton/></div>
       <div><h2>Explore</h2><a href="/about">About Bible Diaries</a><a href="/features">Features</a><a href="/how-it-works">How it works</a><a href="/pc">Use it on PC</a><a href="/#platforms">App stores</a><a href={links.signup}>Join the waiting list</a></div>
       <div><h2>Help &amp; trust</h2><a href="/support">Support</a><a href="/safety">Safety &amp; trust</a><a href="/community-guidelines">Community guidelines</a><a href="/security">Security</a><a href="/#faq">FAQs</a></div>
-      <div><h2>Legal &amp; privacy</h2><a href="/legal">Legal centre</a><a href="/privacy">Privacy policy</a><a href="/terms">Terms of use</a><a href="/cookies">Cookies &amp; preferences</a><a href="/waitlist-privacy">Waitlist privacy</a><a href="mailto:support@ts-industries.com">Contact us</a></div>
+      <div><h2>Legal &amp; privacy</h2><a href="/legal">Legal centre</a><a href="/privacy">Privacy policy</a><a href="/terms">Terms of use</a><a href="/cookies">Cookies &amp; preferences</a><a href="/waitlist-privacy">Waitlist privacy</a><a href="/support">Contact us</a></div>
     </div><div className="wrap footer-bottom"><span>© {new Date().getFullYear()} Bible Diaries</span><span>Reflect with purpose. Grow together.</span><a href="/#home">Back to top ↑</a></div></footer>}{links.role!=='admin'&&<CookiePreferences/>}
   </body></html>;
 }
