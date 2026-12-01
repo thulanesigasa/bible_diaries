@@ -81,8 +81,8 @@ export default function RegistrationFlow({existing=false,verifyOnly=false}:{exis
     </View>
    </>}
    {done&&<View style={s.form}>
-    {verifyOnly?input('Email address',email,setEmail,{keyboardType:'email-address',autoComplete:'email',autoCapitalize:'none',maxLength:254}):<Text style={s.note}>Enter the six-digit code sent to {email.trim()}. If an older email only has a link, you can still use that link.</Text>}
-    {input('Verification code',code,v=>setCode(normalizeSignupCode(v).slice(0,6)),{keyboardType:'number-pad',textContentType:'oneTimeCode',autoComplete:'one-time-code',returnKeyType:'done',onSubmitEditing:verify})}
+    {verifyOnly?input('Email address',email,setEmail,{keyboardType:'email-address',autoComplete:'email',autoCapitalize:'none',maxLength:254}):<Text style={s.note}>Enter the full verification code sent to {email.trim()}. You can also use the verification link in the email.</Text>}
+    {input('Verification code',code,v=>setCode(normalizeSignupCode(v)),{keyboardType:'number-pad',textContentType:'oneTimeCode',autoComplete:'one-time-code',returnKeyType:'done',onSubmitEditing:verify})}
     {!!message&&<Text accessibilityRole="alert" style={s.note}>{message}</Text>}
     <TouchableOpacity accessibilityRole="button" disabled={busy||!validSignupCode(code)} style={[s.btnPrimary,{backgroundColor:accent},(busy||!validSignupCode(code))&&s.btnDisabled]} onPress={verify}><Text style={s.btnText}>{busy?'Please wait…':'Verify email'}</Text></TouchableOpacity>
     <TouchableOpacity accessibilityRole="button" disabled={busy||resendSeconds>0} onPress={resend}><Text style={[s.linkText,{color:accent}]}>{resendSeconds?`Request another email in ${resendSeconds}s`:'Resend verification email'}</Text></TouchableOpacity>
