@@ -2,21 +2,25 @@ import {timingSafeEqual} from 'node:crypto';
 import {waitlistEnabled} from './deployment.mjs';
 import {PROJECT_URL} from './waitlist.mjs';
 import {sendOwnerDigest} from './waitlist-owner-digest.mjs';
+import {unsubscribeUrl,WAITLIST_SUPPORT_URL} from './waitlist-unsubscribe.mjs';
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mailbox=value=>typeof value==='string'&&value.length<255&&/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value);
 function senderConfigured(env){return waitlistEnabled(env)&&env.SUPABASE_URL===PROJECT_URL&&!!env.SUPABASE_SERVICE_ROLE_KEY&&!!env.RESEND_API_KEY&&mailbox(env.WAITLIST_MAIL_FROM)&&/@(?:[a-z0-9-]+\.)*biblediaries\.co\.za$/i.test(env.WAITLIST_MAIL_FROM);}
 export function mailConfigured(env){return senderConfigured(env)&&env.WAITLIST_CONFIRMATION_EMAILS==='true';}
 export function confirmationEmail(job,env){
  const name=typeof job.first_name==='string'?job.first_name.slice(0,80).trim():'';
- const support='https://waiting.biblediaries.co.za/support#contact';
+ const support=WAITLIST_SUPPORT_URL;
+ const unsubscribeLink=unsubscribeUrl(job.id,env);
  const subject='You’re on the Bible Diaries waiting list';
  const greeting=name?`Hi ${name},`:'Hi there,';
  const intro='Your spot on the Bible Diaries waiting list is confirmed. We’ll email this address when the app launches.';
  const stores='Google Play and Huawei AppGallery are planned first, with Apple App Store to follow. We haven’t announced a release date yet.';
  const account='Joining the waitlist does not create an app account or verify ownership of this email address.';
- const unsubscribe=`If you didn’t sign up or no longer want launch updates, use the Bible Diaries contact form and choose “Unsubscribe from the waitlist”: ${support}`;
+ const unsubscribe=unsubscribeLink
+  ? `If you didn’t sign up or no longer want launch updates, unsubscribe here: ${unsubscribeLink}`
+  : `To leave the waitlist, use the contact form and choose “Unsubscribe from the waitlist”: ${support}`;
  const site='https://biblediaries.co.za/';
- const text=[greeting,intro,stores,`Explore Bible Diaries: ${site}`,account,unsubscribe,'The Bible Diaries team'].join('\n\n');
+ const text=[greeting,intro,stores,`Explore Bible Diaries: ${site}`,account,unsubscribe,`Need help? Use our contact form: ${support}`,'The Bible Diaries team'].join('\n\n');
  const html=`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(subject)}</title></head>
 <body style="margin:0;padding:0;background-color:#f2f7ff;color:#111827;font-family:Arial,Helvetica,sans-serif;">
@@ -26,7 +30,7 @@ export function confirmationEmail(job,env){
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background-color:#ffffff;border:1px solid #dbe7f9;border-radius:16px;">
 <tr><td style="padding:28px 24px 20px;border-top:5px solid #1d4ed8;">
 <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-<td style="padding-right:10px;"><img src="https://waiting.biblediaries.co.za/logo.png" width="44" height="44" alt="" style="display:block;border:0;"></td>
+<td style="padding-right:10px;"><img src="https://waiting.biblediaries.co.za/logo.png" width="64" height="64" alt="" style="display:block;border:0;"></td>
 <td style="font-size:19px;line-height:24px;font-weight:bold;color:#111827;">Bible <span style="color:#1d4ed8;">Diaries</span></td>
 </tr></table>
 </td></tr>
@@ -40,11 +44,16 @@ export function confirmationEmail(job,env){
 <p style="margin:24px 0 0;font-size:15px;line-height:1.55;">The Bible Diaries team</p>
 </td></tr>
 <tr><td style="padding:18px 24px;border-top:1px solid #dbe7f9;color:#475569;font-size:13px;line-height:1.6;">
-<p style="margin:0 0 8px;">${escapeHtml(account)}</p><p style="margin:0;">If you didn’t sign up or no longer want launch updates, <a href="${support}">contact Bible Diaries support</a> and choose “Unsubscribe from the waitlist”.</p>
+<p style="margin:0 0 12px;">${escapeHtml(account)}</p>
+<p style="margin:0 0 12px;">Need help? <a href="${support}" style="color:#1d4ed8;">Use the Bible Diaries contact form</a>. Please don’t reply to this automated email.</p>
+${unsubscribeLink
+  ? `<p style="margin:0;">If you didn’t sign up or no longer want launch updates, <a href="${unsubscribeLink}" style="display:inline-block;padding:7px 12px;border:1px solid #b9c9e7;border-radius:6px;color:#123790;text-decoration:none;">Unsubscribe</a>.</p>`
+  : `<p style="margin:0;"><a href="${support}" style="color:#1d4ed8;">Use the contact form to unsubscribe</a>.</p>`}
 </td></tr></table>
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table></body></html>`;
- return {from:`Bible Diaries <${env.WAITLIST_MAIL_FROM}>`,to:[job.email],subject,text,html};
+ return {from:`Bible Diaries <${env.WAITLIST_MAIL_FROM}>`,to:[job.email],subject,text,html,
+  ...(unsubscribeLink?{headers:{'List-Unsubscribe':`<${unsubscribeLink}>`,'List-Unsubscribe-Post':'List-Unsubscribe=One-Click'}}:{})};
 }
 const privateMailRpc=(env,fetcher)=>async(name,body)=>{const r=await fetcher(`${PROJECT_URL}/rest/v1/rpc/${name}`,{method:'POST',headers:{'Content-Type':'application/json',apikey:env.SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`},body:JSON.stringify(body),signal:AbortSignal.timeout(5000),cache:'no-store'});if(!r.ok)throw Error('Mail queue unavailable');return r.json();};
 export async function drainConfirmationQueue({env=process.env,fetcher=fetch,limit=1}={}){
