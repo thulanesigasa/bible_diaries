@@ -17,7 +17,7 @@ const faqs = [
   ['Which app stores are planned?', 'The initial release is planned for Google Play and Huawei AppGallery. An Apple App Store release is planned for a later stage. We will share store links when they are available.'],
   ['What can I do in the app?', 'Write and share reflections, explore spiritual themes, bookmark meaningful entries, encourage others through likes and comments, and connect through direct messages. Final features may evolve before launch.'],
   ['Does the waiting list create an account?', 'No. The waiting list is separate from app accounts. We ask for your name, surname, email, international cell number, phone region, gender, platform preference and consent to launch updates.'],
-  ['How can I leave the waiting list?', 'Email support@ts-industries.com from your registered address with the subject “Bible Diaries waitlist unsubscribe”. You can also ask us to correct or delete your waitlist details.']
+  ['How can I leave the waiting list?', 'Use the contact form on the Support page, enter the email you signed up with, and choose “Unsubscribe from the waitlist”. You can also ask us to correct or delete your waitlist details.']
 ];
 export default function Home() {
   const links=siteLinks();

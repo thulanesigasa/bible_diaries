@@ -1,0 +1,11 @@
+.contact-form{max-width:740px;margin-top:28px;padding:clamp(18px,3vw,32px);border:1px solid var(--line);border-left:3px solid var(--pink);background:#f8fbff;scroll-margin-top:110px}
+.contact-form h2{margin:0 0 10px;font-size:clamp(23px,3vw,30px)}
+.contact-form p{color:var(--muted);line-height:1.65}
+.contact-form fieldset{min-width:0;margin:20px 0 0;padding:0;border:0}
+.contact-form label{display:block;font-weight:650;font-size:14px;margin:0 0 7px}
+.contact-form input,.contact-form select,.contact-form textarea{display:block;width:100%;border:1px solid #aabaca;border-radius:6px;background:#fff;font:inherit;color:var(--ink);padding:10px 12px;margin:0 0 16px}
+.contact-form textarea{resize:vertical}
+.contact-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.contact-form .fineprint a{text-decoration:underline}
+.contact-form .form-message:empty{display:none}
+@media(max-width:560px){.contact-fields{grid-template-columns:1fr;gap:0}.contact-form .button{width:100%}}

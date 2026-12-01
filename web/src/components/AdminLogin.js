@@ -106,7 +106,7 @@ export default function AdminLogin({ configured, moderation = false }) {
         Access is restricted to approved administrators. A verified
         authenticator is required for both workspaces. Enrol it in app Settings
         → Security first. Sessions expire automatically. For account help,
-        contact <a href="mailto:support@ts-industries.com">support</a>.
+        contact <a href="https://waiting.biblediaries.co.za/support#contact">support</a>.
       </p>
     </form>
   );
