@@ -51,7 +51,7 @@ test('a GET preview never unsubscribes, while a valid unsigned-cookie-free POST 
 
 test('unsubscribing removes only the old receipt signup and never removes a later rejoin',async()=>{
  const db=new PGlite();
- const migrations=['20261112003812_waitlist_confirmation_outbox.sql','20261201092226_unsubscribe_bible_diaries_waitlist.sql'];
+ const migrations=['20261112003812_waitlist_confirmation_outbox.sql','20261201092226_unsubscribe_bible_diaries_waitlist.sql','20261201104829_record_waitlist_unsubscribes.sql'];
  try {
    await db.exec("create role anon;create role authenticated;create role service_role bypassrls;create schema private;create table public.bible_diaries_waitlist(email text primary key,first_name text);grant all on public.bible_diaries_waitlist to service_role;");
    for(const name of migrations) await db.exec(await readFile(new URL('../../supabase/migrations/'+name,import.meta.url),'utf8'));
@@ -63,5 +63,10 @@ test('unsubscribing removes only the old receipt signup and never removes a late
    await db.exec("insert into public.bible_diaries_waitlist values('first@example.invalid','Joined again');");
    await db.query('select public.bible_diaries_unsubscribe_receipt($1)',[old]);
    assert.equal((await db.query('select count(*)::int count from public.bible_diaries_waitlist')).rows[0].count,2);
+   const {activity}=(await db.query('select public.bible_diaries_waitlist_unsubscribe_activity() as activity')).rows[0];
+   assert.equal(activity.total,1);
+   assert.equal(activity.today,1);
+   assert.equal(activity.recent.length,1);
+   assert.equal((await db.query("select has_function_privilege('authenticated','public.bible_diaries_waitlist_unsubscribe_activity()','execute') allowed")).rows[0].allowed,false);
  }finally{await db.close();}
 });

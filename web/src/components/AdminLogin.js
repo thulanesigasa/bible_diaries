@@ -47,7 +47,7 @@ export default function AdminLogin({ configured, moderation = false }) {
     }
   }
   return (
-    <form className="admin-login-form" onSubmit={submit} aria-busy={busy}>
+    <form className="admin-login-form" method="post" action={moderation ? "/api/moderation/login" : "/api/admin/login"} onSubmit={submit} aria-busy={busy}>
       <h2>
         {moderation
           ? "Moderator sign-in"
