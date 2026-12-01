@@ -46,6 +46,7 @@ export default function LoginScreen() {
       });
 
       if (error) {
+        if(error.code==='email_not_confirmed'){setPassword('');router.push('/(auth)/verify-email');return;}
         showToast(error.message, 'error');
       } else {
         // A successful account-password sign-in also recovers a forgotten local PIN.
