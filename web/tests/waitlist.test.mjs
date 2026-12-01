@@ -37,3 +37,20 @@ test('maps rate limits and database failures without reporting false success', a
     assert.equal(response.status, 503); assert.ok(!JSON.stringify(await response.json()).includes('secret'));
   }
 });
+
+test('explains duplicate email or phone without accepting the signup or scheduling email', async () => {
+  for (const [outcome, field] of [['duplicate_email', 'email address'], ['duplicate_phone', 'phone number']]) {
+    let receiptStarts = 0;
+    const response = await handleWaitlist(request({...payload, phone:'+27 82 123 4567'}), {
+      env,
+      fetcher: async (url, options) => {
+        assert.equal(JSON.parse(options.body).p_phone, '+27821234567');
+        return Response.json(outcome);
+      },
+      onAccepted: () => { receiptStarts++; },
+    });
+    assert.equal(response.status, 409);
+    assert.equal(receiptStarts, 0);
+    assert.deepEqual(await response.json(), {error: `This ${field} is already on the waiting list. No new confirmation email was sent.`});
+  }
+});
