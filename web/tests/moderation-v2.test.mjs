@@ -33,7 +33,7 @@ test('review queue prevents forgery, unauthorized access, private disclosures, r
  create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
  create table storage.objects(bucket_id text,owner uuid,name text);alter table storage.objects enable row level security;
  create function public.rls_auto_enable() returns event_trigger language plpgsql security definer as $$begin end$$;`);
- for(const f of ['schema.sql','supabase/migrations/20261101115300_security_audit_baseline.sql','supabase/migrations/20261101122925_enforce_app_security.sql','supabase/migrations/20261108135008_diary_settings_activity.sql','supabase/migrations/20261108142855_contextual_moderation.sql','supabase/migrations/20261108191413_unified_admin_waitlist_and_notifications.sql']){
+ for(const f of ['schema.sql','supabase/migrations/20261101115300_security_audit_baseline.sql','supabase/migrations/20261101122925_enforce_app_security.sql','supabase/migrations/20261108135008_diary_settings_activity.sql','supabase/migrations/20261108142855_contextual_moderation.sql','supabase/migrations/20261108191413_unified_admin_waitlist_and_notifications.sql','supabase/migrations/20261112003812_waitlist_confirmation_outbox.sql','supabase/migrations/20261201084817_enforce_waitlist_contact_uniqueness.sql']){
  if(f.includes('115300'))await db.exec('grant all on all tables in schema public to anon,authenticated,service_role;');await db.exec(await readFile(new URL('../../'+f,import.meta.url),'utf8'));}
  for(let n=1;n<=4;n++){await db.query('insert into auth.users(id,raw_user_meta_data,email) values($1,$2,$3)',[uid(n),JSON.stringify({full_name:'Synthetic'}),`synthetic${n}@example.invalid`]);await db.query('insert into auth.sessions(id,user_id) values($1,$2)',[uid(n+10),uid(n)]);}
  await db.query("insert into private.moderation_memberships values($1,'moderator'),($2,'safety_reviewer')",[uid(2),uid(3)]);
@@ -59,7 +59,20 @@ test('review queue prevents forgery, unauthorized access, private disclosures, r
  await role(4);assert.equal((await db.query('select count(*)::int n from chats')).rows[0].n,1);
  await role(1);const notices=(await db.query('select * from moderation_notifications')).rows;assert.ok(notices.some(n=>n.outcome==='approved'));assert.ok(notices.some(n=>n.outcome==='rejected'));await assert.rejects(db.exec("update moderation_notifications set outcome='approved'"));await db.exec('update moderation_notifications set read_at=now()');await role(4);assert.equal((await db.query('select count(*)::int n from moderation_notifications')).rows[0].n,0);
  await db.exec('reset role');await db.query('insert into private.waitlist_admins values($1)',[uid(4)]);await assert.rejects(db.query('insert into private.waitlist_admins values($1)',[uid(2)]));await assert.rejects(db.query("insert into private.moderation_memberships values($1,'moderator')",[uid(4)]));await role(4);assert.equal((await db.query('select waitlist_is_admin() v')).rows[0].v,true);
- await server();const fields=['FIRST@example.invalid','android',true,'a'.repeat(64),'First','Person','+27821234567','ZA','female'];const joined=await db.query('select bible_diaries_join_waitlist_v2($1,$2,$3,$4,$5,$6,$7,$8,$9) v',fields);assert.equal(joined.rows[0].v,'accepted');const record=(await db.query('select * from bible_diaries_waitlist')).rows[0];assert.equal(record.first_name,'First');assert.equal(record.phone_e164,'+27821234567');assert.equal(record.phone_country,'ZA');assert.equal(record.gender,'female');await db.query('select bible_diaries_join_waitlist_v2($1,$2,$3,$4,$5,$6,$7,$8,$9) v',[...fields.slice(0,5),'Changed',...fields.slice(6)]);assert.equal((await db.query('select surname from bible_diaries_waitlist')).rows[0].surname,'Person');await assert.rejects(db.query("select commit_content($1,'diaries','insert','{}',null)",[uid(1)]));
+ await server();
+ const fields=['FIRST@example.invalid','android',true,'a'.repeat(64),'First','Person','+27821234567','ZA','female'];
+ const join=async args=>(await db.query('select bible_diaries_join_waitlist_v2($1,$2,$3,$4,$5,$6,$7,$8,$9) v',args)).rows[0].v;
+ assert.equal(await join(fields),'accepted');
+ const [record]=(await db.query('select * from bible_diaries_waitlist')).rows;
+ assert.deepEqual([record.first_name,record.phone_e164,record.phone_country,record.gender],['First','+27821234567','ZA','female']);
+ assert.equal(await join([' first@Example.invalid ',...fields.slice(1,5),'Changed','+27821234568','ZA','female']),'duplicate_email');
+ assert.equal(await join(['different@example.invalid',...fields.slice(1)]),'duplicate_phone');
+ assert.equal(await join(fields),'duplicate_email');
+ assert.equal(await join(fields),'duplicate_email');
+ assert.equal(await join(fields),'rate_limited');
+ assert.deepEqual((await db.query('select email,surname from bible_diaries_waitlist')).rows,[{email:'first@example.invalid',surname:'Person'}]);
+ assert.deepEqual((await db.query('select email from private.waitlist_confirmation_outbox')).rows,[{email:'first@example.invalid'}]);
+ await assert.rejects(db.query("select commit_content($1,'diaries','insert','{}',null)",[uid(1)]));
  await db.exec('reset role');await db.query('delete from auth.sessions where user_id=$1',[uid(2)]);await role(2);await assert.rejects(list(true));
  }finally{await db.close();}
 });

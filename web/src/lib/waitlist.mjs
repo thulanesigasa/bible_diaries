@@ -3,7 +3,11 @@ import {waitlistEnabled} from './deployment.mjs';
 import { createHmac } from 'node:crypto';
 import { isIP } from 'node:net';
 export const PROJECT_URL = 'https://fspfwidfdnqvpgmipate.supabase.co';
-const accepted = 'Your launch-notification request is recorded. If you already joined, your existing entry is unchanged.';
+const duplicateMessages = new Map([
+  ['duplicate_email', 'This email address is already on the waiting list. No new confirmation email was sent.'],
+  ['duplicate_phone', 'This phone number is already on the waiting list. No new confirmation email was sent.'],
+  ['duplicate_contact', 'These contact details are already on the waiting list. No new confirmation email was sent.'],
+]);
 function reply(status, body) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(status === 429 ? { 'Retry-After': '900' } : {}) } });
 }
@@ -66,8 +70,9 @@ export async function handleWaitlist(request, { env = process.env, fetcher = fet
     if (!result.ok) return reply(503, { error: 'We could not confirm your request. Please try again later.' });
     const outcome = await result.json();
     if (outcome === 'rate_limited') return reply(429, { error: 'Too many requests. Please wait 15 minutes and try again.' });
+    if (duplicateMessages.has(outcome)) return reply(409, { error: duplicateMessages.get(outcome) });
     if (outcome !== 'accepted') return reply(503, { error: 'We could not confirm your request. Please try again later.' });
     try { onAccepted(); } catch { /* A recorded request stays successful; durable mail is retried separately. */ }
-    return reply(200, { success: true, message: accepted });
+    return reply(200, { success: true, message: 'Your launch-notification request is recorded.' });
   } catch { return reply(503, { error: 'We could not confirm your request. Please try again later.' }); }
 }
