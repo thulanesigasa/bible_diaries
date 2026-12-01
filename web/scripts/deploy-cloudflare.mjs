@@ -36,6 +36,9 @@ async function main() {
   for (const name of secretNames) {
     if (bindings.get(name)?.type !== 'secret_text') throw new Error(`Missing encrypted Worker binding: ${name}.`);
   }
+  if (bindings.has('WAITLIST_UNSUBSCRIBE_SECRET') && bindings.get('WAITLIST_UNSUBSCRIBE_SECRET').type !== 'secret_text') {
+    throw new Error('Store WAITLIST_UNSUBSCRIBE_SECRET as an encrypted Worker binding.');
+  }
   if (bindings.has('SUPPORT_CONTACT_TO') && bindings.get('SUPPORT_CONTACT_TO').type !== 'secret_text') {
     throw new Error('Store SUPPORT_CONTACT_TO as an encrypted Worker binding.');
   }
