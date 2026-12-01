@@ -15,11 +15,12 @@ import {ageAt,POLICY_VERSION} from '../../shared/launch-safety.mjs';
 import {validUsername,signupPasswordChecks} from '../../shared/signup-fields.mjs';
 import {emailReturnUrl} from '../../shared/auth-return.mjs';
 import {Platform} from 'react-native';
+import {normalizeSignupCode,validSignupCode,verifySignupCode} from '../../shared/signup-otp.mjs';
 import {userError} from '../../shared/user-error.mjs';
 const STEPS=['Personal details','Profile details','Birth date','Terms & privacy','Create password'];
-export default function RegistrationFlow({existing=false}:{existing?:boolean}){
+export default function RegistrationFlow({existing=false,verifyOnly=false}:{existing?:boolean,verifyOnly?:boolean}){
  const router=useRouter(),guard=useSecurePasswordCapture(),pending=useRef(false);
- const [step,setStep]=useState(existing?2:0),[first,setFirst]=useState(''),[surname,setSurname]=useState(''),[username,setUsername]=useState(''),[email,setEmail]=useState(''),[gender,setGender]=useState(''),[countryCode,setCountryCode]=useState('+27'),[phone,setPhone]=useState(''),[address,setAddress]=useState(''),[avatar,setAvatar]=useState<string|null>(null),[birth,setBirth]=useState(''),[guardian,setGuardian]=useState(''),[accepted,setAccepted]=useState(false),[password,setPassword]=useState(''),[confirm,setConfirm]=useState(''),[showPassword,setShowPassword]=useState(false),[showConfirm,setShowConfirm]=useState(false),[busy,setBusy]=useState(false),[photoBusy,setPhotoBusy]=useState(false),[message,setMessage]=useState(''),[done,setDone]=useState(false),[resendSeconds,setResendSeconds]=useState(0),[account,setAccount]=useState<any>(null);
+ const [step,setStep]=useState(existing?2:0),[first,setFirst]=useState(''),[surname,setSurname]=useState(''),[username,setUsername]=useState(''),[email,setEmail]=useState(''),[gender,setGender]=useState(''),[countryCode,setCountryCode]=useState('+27'),[phone,setPhone]=useState(''),[address,setAddress]=useState(''),[avatar,setAvatar]=useState<string|null>(null),[birth,setBirth]=useState(''),[guardian,setGuardian]=useState(''),[accepted,setAccepted]=useState(false),[password,setPassword]=useState(''),[confirm,setConfirm]=useState(''),[showPassword,setShowPassword]=useState(false),[showConfirm,setShowConfirm]=useState(false),[busy,setBusy]=useState(false),[photoBusy,setPhotoBusy]=useState(false),[message,setMessage]=useState(''),[done,setDone]=useState(verifyOnly),[code,setCode]=useState(''),[resendSeconds,setResendSeconds]=useState(0),[account,setAccount]=useState<any>(null);
  const accent=gender==='Female'?'#EC4899':'#0EA5E9',age=ageAt(birth),checks=signupPasswordChecks(password);
  useEffect(()=>{if(!existing)return;let active=true;supabase.auth.getUser().then(({data:{user}}:any)=>{if(active){setAccount(user);setEmail(user?.email||'');}});return()=>{active=false;};},[existing]);
  useEffect(()=>{if(step===4&&!done)void guard.enableProtection();else guard.disableProtection();return()=>guard.disableProtection();},[step,done]);
@@ -43,15 +44,29 @@ export default function RegistrationFlow({existing=false}:{existing?:boolean}){
   try{
    const eligibility={birth_date:birth,guardian_email:(age ?? 0)<18?guardian.trim().toLowerCase():null,accepted:true,policy_version:POLICY_VERSION};
    if(existing){if(!account)throw Error('Sign in again to complete registration.');const {data,error}=await supabase.rpc('complete_account_setup',eligibility);if(error)throw error;DeviceEventEmitter.emit('diary-eligibility-changed',{userId:account.id,status:data});router.replace('/(tabs)');}
-   else{const {data,error}=await supabase.auth.signUp({email:email.trim(),password,options:{emailRedirectTo:emailReturnUrl({platform:Platform.OS,origin:Platform.OS==='web'?(globalThis as any).location?.origin:undefined,configured:process.env.EXPO_PUBLIC_AUTH_REDIRECT_URL}),data:{first_name:first.trim(),surname:surname.trim(),full_name:`${first.trim()} ${surname.trim()}`,username:username.trim().toLowerCase(),gender,phone_number:phone?countryCode+phone:null,address:address.trim()||null,avatar_url:avatar,signup_eligibility:eligibility}}});if(error)throw error;setPassword('');setConfirm('');guard.onPasswordBlur();if(data.session&&data.user?.email_confirmed_at){router.replace('/(tabs)');}else{setDone(true);setMessage('Check your email for a verification link. Verify your address to open Bible Diaries.');}}
+   else{const {data,error}=await supabase.auth.signUp({email:email.trim(),password,options:{emailRedirectTo:emailReturnUrl({platform:Platform.OS,origin:Platform.OS==='web'?(globalThis as any).location?.origin:undefined,configured:process.env.EXPO_PUBLIC_AUTH_REDIRECT_URL}),data:{first_name:first.trim(),surname:surname.trim(),full_name:`${first.trim()} ${surname.trim()}`,username:username.trim().toLowerCase(),gender,phone_number:phone?countryCode+phone:null,address:address.trim()||null,avatar_url:avatar,signup_eligibility:eligibility}}});if(error)throw error;setPassword('');setConfirm('');guard.onPasswordBlur();if(data.session&&data.user?.email_confirmed_at){router.replace('/(tabs)');}else{setDone(true);setResendSeconds(60);setMessage('');}}
   }catch(e){setMessage(userError(e,'Registration could not be confirmed. Retry later. If your details are valid, try a different username.'));}finally{pending.current=false;setBusy(false);}
  }
  useEffect(()=>{if(!resendSeconds)return;const t=setTimeout(()=>setResendSeconds(resendSeconds-1),1000);return()=>clearTimeout(t);},[resendSeconds]);
- async function resend(){if(busy||resendSeconds)return;setBusy(true);try{const {error}=await supabase.auth.resend({type:'signup',email:email.trim(),options:{emailRedirectTo:emailReturnUrl({platform:Platform.OS,origin:Platform.OS==='web'?(globalThis as any).location?.origin:undefined,configured:process.env.EXPO_PUBLIC_AUTH_REDIRECT_URL})}});if(error)throw error;setMessage('If this address needs confirmation, check your email for a new verification link.');}catch{setMessage('A new link could not be requested. Wait a moment and try again.');}finally{setResendSeconds(60);setBusy(false);}}
+ async function resend(){
+  if(pending.current||resendSeconds)return;
+  if(!/^\S+@\S+\.\S+$/.test(email.trim())){setMessage('Enter the email address you used to register.');return;}
+  pending.current=true;setBusy(true);setCode('');
+  try{const {error}=await supabase.auth.resend({type:'signup',email:email.trim(),options:{emailRedirectTo:emailReturnUrl({platform:Platform.OS,origin:Platform.OS==='web'?(globalThis as any).location?.origin:undefined,configured:process.env.EXPO_PUBLIC_AUTH_REDIRECT_URL})}});if(error)throw error;setMessage('If the address needs verification, check your inbox for a new email.');}
+  catch{setMessage('We couldn’t request a new code. Wait a moment and try again.');}
+  finally{setResendSeconds(60);setBusy(false);pending.current=false;}
+ }
+ async function verify(){
+  if(pending.current||!validSignupCode(code))return;
+  pending.current=true;setBusy(true);setMessage('');
+  try{if(await verifySignupCode(supabase.auth,email,code)){setCode('');router.replace('/(tabs)');}else setMessage('That code is invalid or expired. Check the latest email or request a new code.');}
+  catch{setMessage('We couldn’t verify the code right now. Please try again.');}
+  finally{pending.current=false;setBusy(false);}
+ }
  const input=(label:string,value:string,set:(v:string)=>void,extra:any={})=><View key={label} style={s.inputGroup}><Text style={s.label}>{label}</Text><TextInput accessibilityLabel={label} style={s.input} value={value} onChangeText={set} editable={!busy} maxLength={80} returnKeyType="next" {...extra}/></View>;
  return <KeyboardForm key={step} style={s.container} contentContainerStyle={s.scrollContainer}>
   <View style={s.card}>
-   <View style={s.header}><View style={s.logoRow}><Image source={require('../assets/images/icon.png')} style={{width:28,height:28,marginRight:8}} resizeMode="contain"/><Text style={[s.logoText,{color:accent}]}>Bible Diaries</Text></View><Text accessibilityRole="header" style={s.title}>{done?'Check your email':existing?'Complete your registration':'Create Your Account'}</Text><Text style={s.subtitle}>{existing?'Finish the missing signup details once. Your existing password stays in place.':'Join our community to share and browse diaries'}</Text></View>
+   <View style={s.header}><View style={s.logoRow}><Image source={require('../assets/images/icon.png')} style={{width:28,height:28,marginRight:8}} resizeMode="contain"/><Text style={[s.logoText,{color:accent}]}>Bible Diaries</Text></View><Text accessibilityRole="header" style={s.title}>{done?'Verify your email':existing?'Complete your registration':'Create Your Account'}</Text><Text style={s.subtitle}>{existing?'Finish the missing signup details once. Your existing password stays in place.':'Join our community to share and browse diaries'}</Text></View>
    {!done&&<>
     <View style={s.stepIndicatorRow}>{STEPS.slice(existing?2:0,existing?4:5).map((label,n,arr)=>{const i=n+(existing?2:0);return <View key={label} style={n<arr.length-1?s.stepWrapper:s.stepWrapperLast}><View accessibilityLabel={`Step ${n+1}: ${label}${i===step?', current':''}`} style={[s.stepDot,i<=step&&{backgroundColor:accent,borderColor:accent}]}>{i<step?<Check size={14} color="white"/>:<Text style={[s.stepDotText,i===step&&{color:'white'}]}>{n+1}</Text>}</View>{n<arr.length-1&&<View style={[s.stepLine,i<step&&{backgroundColor:accent}]}/>}</View>;})}</View>
     <Text style={[s.label,{marginBottom:16}]}>Step {existing?step-1:step+1} of {existing?2:5} · {STEPS[step]}</Text>
@@ -65,7 +80,13 @@ export default function RegistrationFlow({existing=false}:{existing?:boolean}){
      <View style={s.btnRow}>{step>(existing?2:0)&&<TouchableOpacity accessibilityRole="button" disabled={busy||photoBusy} style={[s.btnSecondary,{borderColor:accent}]} onPress={()=>{Keyboard.dismiss();guard.onPasswordBlur();setShowPassword(false);setShowConfirm(false);setStep(step-1);setMessage('');}}><Text style={[s.btnSecondaryText,{color:accent}]}>Back</Text></TouchableOpacity>}<TouchableOpacity accessibilityRole="button" disabled={busy||photoBusy||(step===3&&!accepted)} style={[s.btnPrimary,{flex:1,backgroundColor:accent},(busy||photoBusy||(step===3&&!accepted))&&s.btnDisabled]} onPress={step===4?submit:next}>{busy?<ActivityIndicator color="white"/>:<Text style={s.btnText}>{step===4?'Create account':step===3?existing?'Finish registration':'Create password':'Continue'}</Text>}</TouchableOpacity></View>
     </View>
    </>}
-   {done&&<><Text accessibilityRole="alert" style={s.note}>{message}</Text><TouchableOpacity accessibilityRole="button" disabled={busy||resendSeconds>0} style={[s.btnPrimary,{backgroundColor:accent,marginTop:20},(busy||resendSeconds>0)&&s.btnDisabled]} onPress={resend}><Text style={s.btnText}>{resendSeconds?`Request another link in ${resendSeconds}s`:'Resend verification email'}</Text></TouchableOpacity></>}
+   {done&&<View style={s.form}>
+    {verifyOnly?input('Email address',email,setEmail,{keyboardType:'email-address',autoComplete:'email',autoCapitalize:'none',maxLength:254}):<Text style={s.note}>Enter the six-digit code sent to {email.trim()}. If an older email only has a link, you can still use that link.</Text>}
+    {input('Verification code',code,v=>setCode(normalizeSignupCode(v).slice(0,6)),{keyboardType:'number-pad',textContentType:'oneTimeCode',autoComplete:'one-time-code',returnKeyType:'done',onSubmitEditing:verify})}
+    {!!message&&<Text accessibilityRole="alert" style={s.note}>{message}</Text>}
+    <TouchableOpacity accessibilityRole="button" disabled={busy||!validSignupCode(code)} style={[s.btnPrimary,{backgroundColor:accent},(busy||!validSignupCode(code))&&s.btnDisabled]} onPress={verify}><Text style={s.btnText}>{busy?'Please wait…':'Verify email'}</Text></TouchableOpacity>
+    <TouchableOpacity accessibilityRole="button" disabled={busy||resendSeconds>0} onPress={resend}><Text style={[s.linkText,{color:accent}]}>{resendSeconds?`Request another email in ${resendSeconds}s`:'Resend verification email'}</Text></TouchableOpacity>
+   </View>}
    <TouchableOpacity accessibilityRole="button" disabled={busy} style={s.footerLinkRow} onPress={()=>existing?supabase.auth.signOut({scope:'local'}):router.replace('/(auth)/login')}><Text style={[s.linkText,{color:accent}]}>{existing?'Sign out':'Already registered? Sign in'}</Text></TouchableOpacity>
   </View>
  </KeyboardForm>;
