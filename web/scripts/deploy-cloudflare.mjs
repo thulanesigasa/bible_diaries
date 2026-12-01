@@ -6,7 +6,7 @@ const configFile = '.cloudflare/output/v1/workers/default/worker.config.json';
 const publicNames = [
   'SITE_ROLE', 'SITE_URL', 'WAITLIST_URL', 'MAIN_SITE_URL', 'ADMIN_SITE_URL',
   'SUPABASE_URL', 'WAITLIST_TRUSTED_IP_HEADER', 'WAITLIST_MAIL_FROM',
-  'WAITLIST_MAIL_REPLY_TO', 'WAITLIST_CONFIRMATION_EMAILS', 'WAITLIST_OWNER_DIGEST_ENABLED',
+  'WAITLIST_CONFIRMATION_EMAILS', 'WAITLIST_OWNER_DIGEST_ENABLED',
 ];
 const secretNames = [
   'SUPABASE_SERVICE_ROLE_KEY', 'WAITLIST_RATE_LIMIT_SALT', 'RESEND_API_KEY',
@@ -35,6 +35,9 @@ async function main() {
   const bindings = new Map(settings.bindings.map(binding => [binding.name, binding]));
   for (const name of secretNames) {
     if (bindings.get(name)?.type !== 'secret_text') throw new Error(`Missing encrypted Worker binding: ${name}.`);
+  }
+  if (bindings.has('SUPPORT_CONTACT_TO') && bindings.get('SUPPORT_CONTACT_TO').type !== 'secret_text') {
+    throw new Error('Store SUPPORT_CONTACT_TO as an encrypted Worker binding.');
   }
   const built = JSON.parse(readFileSync(configFile, 'utf8'));
   if (built.name !== worker) throw new Error('The built Worker does not match the waitlist.');

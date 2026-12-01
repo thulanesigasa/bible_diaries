@@ -64,6 +64,6 @@ export default function WaitlistForm() {
     <p className="waitlist-swipe-hint">Swipe across to change steps, or use the buttons. Your details stay in the form.</p>
     <div className="honeypot" aria-hidden="true"><label htmlFor="website">Leave this empty</label><input id="website" name="website" tabIndex={-1} autoComplete="off"/></div>
     <p id="waitlist-message" className={`form-message ${state}`} role={state==='error'?'alert':'status'}>{message}</p>
-    <p className="fineprint">No app account needed. Read our <a href="/waitlist-privacy">waitlist privacy notice</a>. To leave the list, <a href="mailto:support@ts-industries.com?subject=Bible%20Diaries%20waitlist%20unsubscribe">email us</a> from your registered address.</p>
+    <p className="fineprint">No app account needed. Read our <a href="/waitlist-privacy">waitlist privacy notice</a>. To leave the list, <a href="/support#contact">use the contact form</a> with the email address you signed up with.</p>
   </form>;
 }

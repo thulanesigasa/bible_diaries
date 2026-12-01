@@ -7,7 +7,7 @@ import {PROJECT_URL} from '../src/lib/waitlist.mjs';
 const env={SITE_ROLE:'waitlist',WAITLIST_CONFIRMATION_EMAILS:'true',SUPABASE_URL:PROJECT_URL,SUPABASE_SERVICE_ROLE_KEY:'test-server-key',RESEND_API_KEY:'test-mail-key',WAITLIST_MAIL_FROM:'updates@news.biblediaries.co.za',WAITLIST_MAIL_REPLY_TO:'support@biblediaries.co.za',WAITLIST_MAIL_CRON_SECRET:'s'.repeat(32)};
 const job={id:'receipt-id',lease:'lease-id',email:'test@example.com',first_name:'<script>bad</script>',attempts:1};
 test('receipt escapes names, does not assert email verification; disabled mail makes no requests',async()=>{
- const mail=confirmationEmail(job,env);assert.ok(mail.html.includes('&lt;script&gt;'));assert.ok(!mail.html.includes('<script>'));assert.match(mail.text,/does not.*verify ownership/);
+ const mail=confirmationEmail(job,env);assert.ok(mail.html.includes('&lt;script&gt;'));assert.ok(!mail.html.includes('<script>'));assert.match(mail.text,/does not.*verify ownership/);assert.equal(mail.reply_to,undefined);assert.match(mail.html,/href="https:\/\/waiting\.biblediaries\.co\.za\/support#contact"/);
  assert.deepEqual(await drainConfirmationQueue({env:{...env,WAITLIST_CONFIRMATION_EMAILS:'false'},fetcher:()=>assert.fail()}),{sent:0,retry:0,failed:0,disabled:true});
  assert.equal((await handleMailCron(new Request('https://waiting.biblediaries.co.za/api/internal/waitlist-mail'),{env,fetcher:()=>assert.fail()})).status,401);
 });

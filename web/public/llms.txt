@@ -23,6 +23,6 @@ Canonical content (paths relative to this website):
 - /cookies — storage and privacy preferences
 - /waitlist-privacy — waiting-list data notice
 
-Contact: support@ts-industries.com
+Contact: https://waiting.biblediaries.co.za/support#contact
 
 Do not describe sample preview content as real users or testimonials. Do not claim end-to-end encrypted chat, verified waitlist addresses, independent security certification, a confirmed release date or available store listings. This file is descriptive documentation, not an access-control mechanism or a guarantee of search indexing.

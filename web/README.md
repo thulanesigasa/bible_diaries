@@ -79,7 +79,7 @@ The protected dashboard at **`/admin`** shows signup totals, daily growth and pl
 
 Use the Supabase dashboard with authorised access when individual records need to be viewed or corrected in `public.bible_diaries_waitlist`. No subscriber list or service-role key is exposed to the website. Platform values are `android`, `huawei`, `ios` and `any`.
 
-Removal and correction requests go to the support address already used in the app: `support@ts-industries.com`. Process requests from the registered address, remove the record in the dashboard and exclude it from future launch mailings. Review and remove unneeded records after launch communications. The receipt uses Resend when configured; the separate launch announcement is not sent automatically. See [waiting-list email setup](../docs/EMAIL_AND_LIVE_ACTIVITY.md#activate-waiting-list-email).
+Removal and correction requests go to the support address already used in the app: `https://waiting.biblediaries.co.za/support#contact`. Process requests from the registered address, remove the record in the dashboard and exclude it from future launch mailings. Review and remove unneeded records after launch communications. The receipt uses Resend when configured; the separate launch announcement is not sent automatically. See [waiting-list email setup](../docs/EMAIL_AND_LIVE_ACTIVITY.md#activate-waiting-list-email).
 
 ## Verify
 

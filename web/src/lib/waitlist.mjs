@@ -20,8 +20,8 @@ export function normalizeEmail(value) {
   if (domain.split('.').some(label => !label || label.length > 63 || label.startsWith('-') || label.endsWith('-'))) return null;
   return email;
 }
-async function readBody(request) {
-  if (Number(request.headers.get('content-length') || 0) > 4096) throw new RangeError();
+export async function readBody(request, maxBytes = 4096) {
+  if (Number(request.headers.get('content-length') || 0) > maxBytes) throw new RangeError();
   const reader = request.body?.getReader();
   if (!reader) throw new SyntaxError();
   let length = 0; const chunks = [];
@@ -30,7 +30,7 @@ async function readBody(request) {
       const { done, value } = await reader.read();
       if (done) break;
       length += value.byteLength;
-      if (length > 4096) { await reader.cancel(); throw new RangeError(); }
+      if (length > maxBytes) { await reader.cancel(); throw new RangeError(); }
       chunks.push(value);
     }
   } finally { reader.releaseLock(); }
