@@ -48,6 +48,7 @@ for (const role of ["admin", "waitlist"]) {
         SUPABASE_PUBLISHABLE_KEY: "test-public",
         SUPABASE_SERVICE_ROLE_KEY: "test-server",
         ADMIN_USER_IDS: "11111111-1111-4111-8111-111111111111",
+        WAITLIST_ADMIN_LOGIN_EMAIL: "admin@example.com",
         ADMIN_RATE_LIMIT_SALT: "a".repeat(32),
         WAITLIST_TRUSTED_IP_HEADER: "x-test-ip",
       },
@@ -98,7 +99,9 @@ for (const role of ["admin", "waitlist"]) {
         },
         body: JSON.stringify({
           email,
-          password: "test-password",
+          ...(path === "/api/admin/login"
+            ? { emailCode: "01234567" }
+            : { password: "test-password" }),
           code: "123456",
         }),
       });
