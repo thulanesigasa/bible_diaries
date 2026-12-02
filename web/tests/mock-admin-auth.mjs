@@ -28,6 +28,13 @@ globalThis.fetch = async (input, options = {}) => {
   if (url.includes("/rpc/session_is_active")) return Response.json(true);
   if (url.includes("/rpc/bible_diaries_admin_login_attempt"))
     return Response.json(true);
+  if (url.endsWith("/auth/v1/otp")) return Response.json({});
+  if (url.endsWith("/auth/v1/verify")) {
+    const body = JSON.parse(options.body);
+    if (body.email === user.email && body.token === "01234567" && body.type === "email")
+      return Response.json({ access_token: adminToken, expires_in: 3600 });
+    return Response.json({}, { status: 401 });
+  }
   if (url.includes("/auth/v1/token?grant_type=password")) {
     const body = JSON.parse(options.body);
     if (body.password !== "test-password")

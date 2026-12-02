@@ -11,7 +11,7 @@ const publicNames = [
   ...(role === 'waitlist' ? ['WAITLIST_MAIL_FROM', 'WAITLIST_CONFIRMATION_EMAILS', 'WAITLIST_OWNER_DIGEST_ENABLED'] : []),
 ];
 const secretNames = ['SUPABASE_SERVICE_ROLE_KEY', ...(role === 'admin'
-  ? ['SUPABASE_PUBLISHABLE_KEY', 'ADMIN_USER_IDS', 'ADMIN_RATE_LIMIT_SALT', 'MODERATION_RATE_LIMIT_SALT']
+  ? ['SUPABASE_PUBLISHABLE_KEY', 'ADMIN_USER_IDS', 'WAITLIST_ADMIN_LOGIN_EMAIL', 'ADMIN_RATE_LIMIT_SALT', 'MODERATION_RATE_LIMIT_SALT']
   : ['WAITLIST_RATE_LIMIT_SALT', 'RESEND_API_KEY', 'WAITLIST_MAIL_CRON_SECRET', 'WAITLIST_OWNER_DIGEST_TO'])];
 const expectedOrigin = role === 'admin' ? 'https://admin.biblediaries.co.za' : 'https://waiting.biblediaries.co.za';
 

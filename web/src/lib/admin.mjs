@@ -1,5 +1,5 @@
 import { adminEnabled } from "./deployment.mjs";
-import { createHmac } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { PROJECT_URL, normalizeEmail } from "./waitlist.mjs";
 import { siteOrigin } from "./seo.mjs";
@@ -48,6 +48,23 @@ export function adminConfiguration(env = process.env) {
     return null;
   }
 }
+export function waitlistAdminLoginConfigured(env = process.env) {
+  return Boolean(adminConfiguration(env) && normalizeEmail(env.WAITLIST_ADMIN_LOGIN_EMAIL));
+}
+
+function waitlistSessionSignature(token, salt) {
+  return createHmac("sha256", salt).update("waitlist-admin-email-otp:" + token).digest("hex");
+}
+
+export function adminSessionFromCookie(cookie, env = process.env) {
+  const config = adminConfiguration(env);
+  if (!config || typeof cookie !== "string") return null;
+  const match = /^([A-Za-z0-9_.-]{20,8192})~([a-f0-9]{64})$/.exec(cookie);
+  if (!match) return null;
+  const expected = waitlistSessionSignature(match[1], config.salt);
+  return timingSafeEqual(Buffer.from(expected), Buffer.from(match[2])) ? match[1] : null;
+}
+
 export function privateReply(status, body) {
   return Response.json(body, {
     status,
@@ -191,19 +208,19 @@ export async function handleAdminLogin(
   } catch {
     return privateReply(400, { error: "Invalid sign-in request." });
   }
-  if (
-    !body ||
-    typeof body !== "object" ||
-    Array.isArray(body) ||
-    !normalizeEmail(body.email) ||
-    typeof body.password !== "string" ||
-    !body.password.length ||
-    body.password.length > 1024
-  )
-    return privateReply(400, {
-      error: "Enter a valid email address and password.",
-    });
-  const email = normalizeEmail(body.email);
+  const email = normalizeEmail(body?.email);
+  const waitlist = scope === "waitlist";
+  const sendCode = waitlist && body?.action === "send-code";
+  const loginEmail = waitlist ? normalizeEmail(env.WAITLIST_ADMIN_LOGIN_EMAIL) : null;
+  if (waitlist && !loginEmail)
+    return privateReply(503, { error: "Admin email sign-in is not configured yet." });
+  if (!email || Array.isArray(body) ||
+    (waitlist
+      ? !sendCode && (typeof body.emailCode !== "string" || !/^\d{6,10}$/.test(body.emailCode))
+      : typeof body.password !== "string" || !body.password.length || body.password.length > 1024))
+    return privateReply(400, { error: waitlist
+      ? "Enter the email address and the full code from your email."
+      : "Enter a valid email address and password." });
   let temporaryToken = null,
     authenticated = false;
   const hash = (value) =>
@@ -213,8 +230,8 @@ export async function handleAdminLogin(
       config,
       "bible_diaries_admin_login_attempt",
       {
-        p_ip_hash: hash(`${scope}:ip:${ip}`),
-        p_email_hash: hash(`${scope}:email:${email}`),
+        p_ip_hash: hash(`${sendCode ? "waitlist-send" : scope}:ip:${ip}`),
+        p_email_hash: hash(`${sendCode ? "waitlist-send" : scope}:email:${email}`),
       },
       fetcher,
     );
@@ -234,16 +251,26 @@ export async function handleAdminLogin(
       return privateReply(503, {
         error: "Secure sign-in is temporarily unavailable.",
       });
-    const response = await fetcher(
-      `${PROJECT_URL}/auth/v1/token?grant_type=password`,
-      {
-        method: "POST",
-        headers: { apikey: config.key, "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password: body.password }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(8000),
-      },
-    );
+    const authPost = (path, data) => fetcher(`${PROJECT_URL}/auth/v1/${path}`, {
+      method: "POST",
+      headers: { apikey: config.key, "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (sendCode) {
+      if (email === loginEmail) {
+        const sent = await authPost("otp", { email, create_user: false });
+        if (!sent.ok && sent.status >= 500)
+          return privateReply(503, { error: "Email sign-in is temporarily unavailable." });
+      }
+      return privateReply(202, { requested: true });
+    }
+    if (waitlist && email !== loginEmail)
+      return privateReply(401, { error: "Unable to sign in with an authorised administrator account." });
+    const response = waitlist
+      ? await authPost("verify", { email, token: body.emailCode, type: "email" })
+      : await authPost("token?grant_type=password", { email, password: body.password });
     if (!response.ok)
       return privateReply(401, {
         error: "Unable to sign in with an authorised administrator account.",
@@ -259,8 +286,7 @@ export async function handleAdminLogin(
         error: "Secure sign-in is temporarily unavailable.",
       });
     temporaryToken = session.access_token;
-    // A password-only session never receives an admin cookie. Challenge a
-    // previously verified factor, then let live DB membership enforce aal2.
+    // The first proof never issues a cookie. Require an enrolled authenticator and live membership.
     if (typeof body.code !== "string" || !/^\d{6}$/.test(body.code))
       return privateReply(401, {
         error:
@@ -277,6 +303,8 @@ export async function handleAdminLogin(
     if (!factorUser.ok)
       return privateReply(401, { error: "Unable to verify administrator." });
     const verifiedUser = await factorUser.json();
+    if (waitlist && (!config.ids.includes(verifiedUser.id) || normalizeEmail(verifiedUser.email) !== email))
+      return privateReply(401, { error: "Unable to verify administrator." });
     const factor = verifiedUser.factors?.find(
       (x) =>
         x.factor_type === "totp" &&
@@ -331,10 +359,13 @@ export async function handleAdminLogin(
         error: "Unable to sign in with an authorised administrator account.",
       });
     const result = privateReply(200, { success: true });
+    const cookieValue = waitlist
+      ? `${session.access_token}~${waitlistSessionSignature(session.access_token, config.salt)}`
+      : session.access_token;
     // No refresh token is retained; sign in again after at most one hour.
     result.headers.set(
       "Set-Cookie",
-      `${cookieName(env)}=${session.access_token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.min(Math.floor(session.expires_in), 3600)}${env.NODE_ENV === "production" ? "; Secure" : ""}`,
+      `${cookieName(env)}=${cookieValue}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.min(Math.floor(session.expires_in), 3600)}${env.NODE_ENV === "production" ? "; Secure" : ""}`,
     );
     authenticated = true;
     return result;
