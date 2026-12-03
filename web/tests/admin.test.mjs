@@ -52,7 +52,7 @@ const stats = {
   })),
 };
 function request(
-  body = { email: user.email, emailCode: "01234567", code: "123456" },
+  body = { email: user.email, emailCode: "01234567" },
   headers = {},
 ) {
   return new Request(env.SITE_URL + "/api/admin/login", {
@@ -88,7 +88,7 @@ test("admin authorization revalidates with Auth, rejects unverified, anonymous a
       env,
       fetcher: async (url, options) => {
         if (
-          ["/rpc/session_is_active", "/rpc/waitlist_is_admin"].some((p) =>
+          ["/rpc/session_is_active", "/rpc/bible_diaries_waitlist_email_admin"].some((p) =>
             url.endsWith(p),
           )
         )
@@ -109,6 +109,7 @@ test("admin authorization revalidates with Auth, rejects unverified, anonymous a
       user_metadata: { admin: true },
     },
     { ...user, email: "invalid" },
+    { ...user, email: "different@example.com" },
   ])
     assert.equal(
       await getAdminUser(token, {
@@ -184,6 +185,11 @@ test("admin login consumes durable limits before Auth and only sets a secure Htt
       );
       return Response.json(true);
     }
+    if (url.endsWith("/rpc/bible_diaries_waitlist_email_admin")) {
+      assert.equal(options.headers.Authorization, "Bearer " + env.SUPABASE_SERVICE_ROLE_KEY);
+      assert.deepEqual(JSON.parse(options.body), { p_user_id: id });
+      return Response.json(true);
+    }
     if (url.includes("/factors/"))
       return Response.json(
         url.endsWith("/challenge")
@@ -199,7 +205,7 @@ test("admin login consumes durable limits before Auth and only sets a secure Htt
       });
     }
     return Response.json(
-      ["/rpc/session_is_active", "/rpc/waitlist_is_admin"].some((p) =>
+      ["/rpc/session_is_active", "/rpc/bible_diaries_waitlist_email_admin"].some((p) =>
         url.endsWith(p),
       )
         ? true
@@ -208,8 +214,10 @@ test("admin login consumes durable limits before Auth and only sets a secure Htt
   };
   const result = await handleAdminLogin(request(), { env, fetcher });
   assert.equal(result.status, 200);
-  assert.equal(calls.length, 8);
+  assert.equal(calls.length, 5);
   assert.ok(calls[0].includes("login_attempt"));
+  assert.ok(!calls.some((url) => url.includes("/auth/v1/factors/")));
+  assert.ok(calls.at(-1).endsWith("/rpc/bible_diaries_waitlist_email_admin"));
   const cookie = result.headers.get("set-cookie");
   for (const flag of [
     "__Host-bible-diaries-admin=",
@@ -272,7 +280,7 @@ test("stats require current authorization and expose only validated aggregate fi
   const valid = await handleAdminStats(token, {
     env,
     fetcher: async (url) =>
-      ["/rpc/session_is_active", "/rpc/waitlist_is_admin"].some((p) =>
+      ["/rpc/session_is_active", "/rpc/bible_diaries_waitlist_email_admin"].some((p) =>
         url.endsWith(p),
       )
         ? Response.json(true)
@@ -294,7 +302,7 @@ test("stats require current authorization and expose only validated aggregate fi
   const failed = await handleAdminStats(token, {
     env,
     fetcher: async (url) =>
-      ["/rpc/session_is_active", "/rpc/waitlist_is_admin"].some((p) =>
+      ["/rpc/session_is_active", "/rpc/bible_diaries_waitlist_email_admin"].some((p) =>
         url.endsWith(p),
       )
         ? Response.json(true)
@@ -326,12 +334,12 @@ test("logout requires the exact origin, revokes remotely and clears the cookie",
   assert.ok(valid.headers.get("set-cookie").includes("Max-Age=0"));
 });
 
-test("email-code-only, missing-factor and bad-authenticator sessions never receive cookies", async () => {
+test("Main Admin still rejects missing or invalid authenticators", async () => {
   for (const mode of ["no-code", "no-factor", "bad-code"]) {
     let revoked = false;
     const fetcher = async (url) => {
       if (url.includes("login_attempt")) return Response.json(true);
-      if (url.endsWith("/auth/v1/verify"))
+      if (url.includes("grant_type=password"))
         return Response.json({ access_token: token, expires_in: 3600 });
       if (url.includes("/logout")) {
         revoked = true;
@@ -350,10 +358,10 @@ test("email-code-only, missing-factor and bad-authenticator sessions never recei
     const r = await handleAdminLogin(
       request({
         email: user.email,
-        emailCode: "01234567",
+        password: "test-password",
         ...(mode === "no-code" ? {} : { code: "123456" }),
       }),
-      { env, fetcher },
+      { env, fetcher, scope: "moderation", authorize: () => assert.fail("Do not authorize a session without MFA") },
     );
     assert.equal(r.status, 401);
     assert.equal(r.headers.get("set-cookie"), null);
@@ -366,7 +374,7 @@ test('unsubscribe activity is limited to signed-in admins and strips contact dat
   const recent=['2026-12-01T10:00:00Z'];
   const result=await handleAdminUnsubscribes(token,{env,fetcher:async url=>{
     if(url.endsWith('/auth/v1/user'))return Response.json(user);
-    if(url.endsWith('/rpc/session_is_active')||url.endsWith('/rpc/waitlist_is_admin'))return Response.json(true);
+    if(url.endsWith('/rpc/session_is_active')||url.endsWith('/rpc/bible_diaries_waitlist_email_admin'))return Response.json(true);
     assert.ok(url.endsWith('/rpc/bible_diaries_waitlist_unsubscribe_activity'));
     return Response.json({total:1,today:1,recent,email:'private@example.com'});
   }});

@@ -91,7 +91,6 @@ try {
       body: JSON.stringify({
         email,
         emailCode: "01234567",
-        code: "123456",
       }),
     });
   assert.equal(

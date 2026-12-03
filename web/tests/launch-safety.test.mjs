@@ -26,6 +26,7 @@ test("launch eligibility, guardian authority, service bypass and report privacy 
       "supabase/migrations/20261109101535_launch_eligibility_and_reports.sql",
       "supabase/migrations/20261109111244_signup_eligibility_capture.sql",
       "supabase/migrations/20261109153759_restore_signup_profile_fields.sql",
+      "supabase/migrations/20261203110100_waitlist_admin_email_signin.sql",
     ]) {
       if (f.includes("115300"))
         await db.exec(
@@ -100,6 +101,14 @@ test("launch eligibility, guardian authority, service bypass and report privacy 
       "insert into private.moderation_memberships values($1,'moderator'),($2,'safety_reviewer')",
       [uid(2), uid(3)],
     );
+    await db.query("insert into private.waitlist_admins values($1)", [uid(1)]);
+    await role(1);
+    await assert.rejects(rpc("bible_diaries_waitlist_email_admin", [uid(1)]));
+    await db.exec("reset role;set role anon");
+    await assert.rejects(rpc("bible_diaries_waitlist_email_admin", [uid(1)]));
+    await db.exec("reset role;set role service_role");
+    assert.equal(await rpc("bible_diaries_waitlist_email_admin", [uid(1)]), true);
+    assert.equal(await rpc("bible_diaries_waitlist_email_admin", [uid(2)]), false);
     await role(1);
     await assert.rejects(rpc("guardian_decide", [uid(5), true, true, 1]));
     await role(4);
