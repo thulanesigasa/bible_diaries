@@ -48,9 +48,8 @@ export default function AdminLogin({ configured, moderation = false }) {
           body: JSON.stringify({
             email: data.get("email"),
             ...(moderation
-              ? { password: data.get("password") }
+              ? { password: data.get("password"), code: data.get("code") }
               : { emailCode: String(data.get("emailCode") || "").replace(/\s/g, "") }),
-            code: data.get("code"),
           }),
           signal: AbortSignal.timeout(30000),
         },
@@ -126,13 +125,13 @@ export default function AdminLogin({ configured, moderation = false }) {
           autoComplete="one-time-code" maxLength={24} required disabled={busy} />
         <button type="button" onClick={sendCode} disabled={busy}>Send a fresh code</button>
       </>}
-      {(moderation || codeRequested) && <>
+      {moderation && <>
       <label htmlFor="admin-code">Authenticator code</label>
       <input
         name="code"
         id="admin-code"
         inputMode="numeric"
-        autoComplete={moderation ? "one-time-code" : "off"}
+        autoComplete="one-time-code"
         pattern="[0-9]{6}"
         maxLength={6}
         required
@@ -147,9 +146,10 @@ export default function AdminLogin({ configured, moderation = false }) {
         {message}
       </p>
       <p className="fineprint">
-        Access is restricted to approved administrators. A verified
-        authenticator is required for both workspaces. Enrol it in app Settings
-        → Security first. Sessions expire automatically. For account help,
+        {moderation
+          ? "A verified authenticator is required. Enrol it in app Settings → Security first."
+          : "Use the code from your latest email. Access is limited to the approved administrator."}{" "}
+        Sessions expire automatically. For account help,
         contact <a href="https://waiting.biblediaries.co.za/support#contact">support</a>.
       </p>
     </form>

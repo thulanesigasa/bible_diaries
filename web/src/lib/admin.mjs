@@ -80,8 +80,10 @@ export async function getAdminUser(
   { env = process.env, fetcher = fetch } = {},
 ) {
   const config = adminConfiguration(env);
+  const loginEmail = normalizeEmail(env.WAITLIST_ADMIN_LOGIN_EMAIL);
   if (
     !config ||
+    !loginEmail ||
     typeof token !== "string" ||
     token.length > 8192 ||
     !/^[A-Za-z0-9_.-]{20,}$/.test(token)
@@ -98,7 +100,7 @@ export async function getAdminUser(
     // Validate with Auth on every protected request. Never authorize user_metadata or a decoded-only JWT.
     if (
       !config.ids.includes(user.id) ||
-      !normalizeEmail(user.email) ||
+      normalizeEmail(user.email) !== loginEmail ||
       typeof user.email_confirmed_at !== "string" ||
       !Number.isFinite(Date.parse(user.email_confirmed_at)) ||
       user.is_anonymous
@@ -119,19 +121,11 @@ export async function getAdminUser(
       },
     );
     if (!active.ok || (await active.json()) !== true) return null;
-    const membership = await fetcher(
-      `${PROJECT_URL}/rest/v1/rpc/waitlist_is_admin`,
-      {
-        method: "POST",
-        headers: {
-          apikey: config.key,
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: "{}",
-        cache: "no-store",
-        signal: AbortSignal.timeout(8000),
-      },
+    const membership = await rpc(
+      config,
+      "bible_diaries_waitlist_email_admin",
+      { p_user_id: user.id },
+      fetcher,
     );
     if (!membership.ok || (await membership.json()) !== true) return null;
     return { id: user.id, email: user.email };
@@ -273,7 +267,9 @@ export async function handleAdminLogin(
       : await authPost("token?grant_type=password", { email, password: body.password });
     if (!response.ok)
       return privateReply(401, {
-        error: "Unable to sign in with an authorised administrator account.",
+        error: waitlist
+          ? "That sign-in code wasn’t accepted. Use the latest email or request a new code."
+          : "Unable to sign in with an authorised administrator account.",
       });
     let session = await response.json();
     if (
@@ -286,73 +282,73 @@ export async function handleAdminLogin(
         error: "Secure sign-in is temporarily unavailable.",
       });
     temporaryToken = session.access_token;
-    // The first proof never issues a cookie. Require an enrolled authenticator and live membership.
-    if (typeof body.code !== "string" || !/^\d{6}$/.test(body.code))
-      return privateReply(401, {
-        error:
-          "Enter your current six-digit authenticator code. Enrol it in app Settings → Security first.",
-      });
-    const factorUser = await fetcher(`${PROJECT_URL}/auth/v1/user`, {
-      headers: {
-        apikey: config.key,
-        Authorization: `Bearer ${session.access_token}`,
-      },
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!factorUser.ok)
-      return privateReply(401, { error: "Unable to verify administrator." });
-    const verifiedUser = await factorUser.json();
-    if (waitlist && (!config.ids.includes(verifiedUser.id) || normalizeEmail(verifiedUser.email) !== email))
-      return privateReply(401, { error: "Unable to verify administrator." });
-    const factor = verifiedUser.factors?.find(
-      (x) =>
-        x.factor_type === "totp" &&
-        x.status === "verified" &&
-        /^[a-f0-9-]{36}$/i.test(x.id),
-    );
-    if (!factor)
-      return privateReply(401, {
-        error:
-          "Set up a verified authenticator in app Settings → Security before using the admin dashboard.",
-      });
-    const mfa = async (path, data) =>
-      fetcher(`${PROJECT_URL}/auth/v1/factors/${factor.id}/${path}`, {
-        method: "POST",
+    if (!waitlist) {
+      // Main Admin still requires a verified authenticator before issuing a cookie.
+      if (typeof body.code !== "string" || !/^\d{6}$/.test(body.code))
+        return privateReply(401, {
+          error:
+            "Enter your current six-digit authenticator code. Enrol it in app Settings → Security first.",
+        });
+      const factorUser = await fetcher(`${PROJECT_URL}/auth/v1/user`, {
         headers: {
           apikey: config.key,
           Authorization: `Bearer ${session.access_token}`,
-          "Content-Type": "application/json",
         },
-        body: JSON.stringify(data),
         cache: "no-store",
         signal: AbortSignal.timeout(8000),
       });
-    const challenge = await mfa("challenge", {});
-    if (!challenge.ok)
-      return privateReply(401, {
-        error: "Authenticator challenge failed. Retry.",
+      if (!factorUser.ok)
+        return privateReply(401, { error: "Unable to verify administrator." });
+      const verifiedUser = await factorUser.json();
+      const factor = verifiedUser.factors?.find(
+        (x) =>
+          x.factor_type === "totp" &&
+          x.status === "verified" &&
+          /^[a-f0-9-]{36}$/i.test(x.id),
+      );
+      if (!factor)
+        return privateReply(401, {
+          error:
+            "Set up a verified authenticator in app Settings → Security before using the admin dashboard.",
+        });
+      const mfa = async (path, data) =>
+        fetcher(`${PROJECT_URL}/auth/v1/factors/${factor.id}/${path}`, {
+          method: "POST",
+          headers: {
+            apikey: config.key,
+            Authorization: `Bearer ${session.access_token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(data),
+          cache: "no-store",
+          signal: AbortSignal.timeout(8000),
+        });
+      const challenge = await mfa("challenge", {});
+      if (!challenge.ok)
+        return privateReply(401, {
+          error: "Authenticator challenge failed. Retry.",
+        });
+      const challengeData = await challenge.json();
+      if (typeof challengeData.id !== "string")
+        return privateReply(503, { error: "Authenticator unavailable." });
+      const verification = await mfa("verify", {
+        challenge_id: challengeData.id,
+        code: body.code,
       });
-    const challengeData = await challenge.json();
-    if (typeof challengeData.id !== "string")
-      return privateReply(503, { error: "Authenticator unavailable." });
-    const verification = await mfa("verify", {
-      challenge_id: challengeData.id,
-      code: body.code,
-    });
-    if (!verification.ok)
-      return privateReply(401, {
-        error: "Authenticator code was not accepted. Use a fresh code.",
-      });
-    session = await verification.json();
-    if (
-      typeof session.access_token !== "string" ||
-      !/^[A-Za-z0-9_.-]{20,8192}$/.test(session.access_token) ||
-      !Number.isFinite(session.expires_in) ||
-      session.expires_in < 1
-    )
-      return privateReply(503, { error: "Secure sign-in unavailable." });
-    temporaryToken = session.access_token;
+      if (!verification.ok)
+        return privateReply(401, {
+          error: "Authenticator code was not accepted. Use a fresh code.",
+        });
+      session = await verification.json();
+      if (
+        typeof session.access_token !== "string" ||
+        !/^[A-Za-z0-9_.-]{20,8192}$/.test(session.access_token) ||
+        !Number.isFinite(session.expires_in) ||
+        session.expires_in < 1
+      )
+        return privateReply(503, { error: "Secure sign-in unavailable." });
+      temporaryToken = session.access_token;
+    }
     const user = await authorize(session.access_token, { env, fetcher });
     if (!user)
       return privateReply(401, {

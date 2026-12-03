@@ -101,8 +101,7 @@ for (const role of ["admin", "waitlist"]) {
           email,
           ...(path === "/api/admin/login"
             ? { emailCode: "01234567" }
-            : { password: "test-password" }),
-          code: "123456",
+            : { password: "test-password", code: "123456" }),
         }),
       });
     if (role === "admin") {

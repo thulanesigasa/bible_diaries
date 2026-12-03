@@ -65,7 +65,7 @@ function backend({ staff = true, active = true, conflict = false } = {}) {
             : { access_token: token, expires_in: 3600 },
         );
       if (url.endsWith("/auth/v1/user")) return Response.json(user);
-      if (url.endsWith("/rpc/waitlist_is_admin")) return Response.json(active);
+      if (url.endsWith("/rpc/bible_diaries_waitlist_email_admin")) return Response.json(active);
       if (url.endsWith("/rpc/session_is_active")) return Response.json(active);
       if (url.endsWith("/rpc/moderation_stats"))
         return Response.json(staff ? { pending: 1 } : { error: "denied" }, {
@@ -237,7 +237,7 @@ test("moderation API strips hidden identities, rejects sibling-origin actions an
   );
 });
 test("subscriber list is paginated, server-only, allowlisted and denies revoked sessions and main-domain access", async () => {
-  const waiting = { ...env, SITE_ROLE: "admin", ADMIN_USER_IDS: id };
+  const waiting = { ...env, SITE_ROLE: "admin", ADMIN_USER_IDS: id, WAITLIST_ADMIN_LOGIN_EMAIL: user.email };
   let b = backend();
   let r = await handleAdminSubscribers(token, 0, { env: waiting, ...b });
   assert.equal(r.status, 200);

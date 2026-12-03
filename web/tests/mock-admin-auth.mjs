@@ -20,10 +20,10 @@ const user = {
 globalThis.fetch = async (input, options = {}) => {
   const url = String(input);
   if (!url.startsWith(PROJECT_URL + "/")) return originalFetch(input, options);
-  if (url.includes("/rpc/waitlist_is_admin"))
+  if (url.includes("/rpc/bible_diaries_waitlist_email_admin"))
     return Response.json(
       new Headers(options.headers).get("authorization") ===
-        "Bearer " + adminToken,
+        "Bearer " + process.env.SUPABASE_SERVICE_ROLE_KEY && JSON.parse(options.body).p_user_id === user.id,
     );
   if (url.includes("/rpc/session_is_active")) return Response.json(true);
   if (url.includes("/rpc/bible_diaries_admin_login_attempt"))
