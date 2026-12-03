@@ -41,6 +41,7 @@ const child = spawn(
       SUPABASE_PUBLISHABLE_KEY: "test-public-key",
       SUPABASE_SERVICE_ROLE_KEY: "test-service-key",
       ADMIN_USER_IDS: "11111111-1111-4111-8111-111111111111",
+      WAITLIST_ADMIN_LOGIN_EMAIL: "admin@example.com",
       ADMIN_RATE_LIMIT_SALT: "a".repeat(32),
       WAITLIST_TRUSTED_IP_HEADER: "x-test-ip",
     },
@@ -89,7 +90,7 @@ try {
       },
       body: JSON.stringify({
         email,
-        password: "test-password",
+        emailCode: "01234567",
         code: "123456",
       }),
     });

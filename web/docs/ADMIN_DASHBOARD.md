@@ -21,6 +21,7 @@ Verify the current Bible Diaries Supabase project (`fspfwidfdnqvpgmipate`) and i
 | `SUPABASE_URL` | `https://fspfwidfdnqvpgmipate.supabase.co` |
 | `SUPABASE_PUBLISHABLE_KEY` | Publishable key for the same project; legacy `SUPABASE_ANON_KEY` is accepted as a fallback |
 | `SUPABASE_SERVICE_ROLE_KEY` | Same-project server service key, kept secret |
+| `WAITLIST_ADMIN_LOGIN_EMAIL` | Approved email for the Waitlist Admin one-time code; keep in an encrypted Worker binding |
 | `ADMIN_USER_IDS` | Comma-separated verified administrator account UUIDs |
 | `ADMIN_RATE_LIMIT_SALT` | Separate random secret of at least 32 characters; generate with `openssl rand -hex 32` |
 | `WAITLIST_TRUSTED_IP_HEADER` | Single-IP header overwritten by the hosting ingress, as documented in the website README |
@@ -53,4 +54,4 @@ Live Auth, database, ingress and browser visual checks still need deployment ver
 
 Set `SITE_ROLE=admin` and `SITE_URL=https://admin.biblediaries.co.za` for both administrator workspaces. The waiting site uses `SITE_ROLE=waitlist` and redirects admin navigation to that portal. The main-admin workspace uses `/admin/moderation` with a separate cookie and server-managed moderation membership. The waiting-list allowlist does not grant that membership. See `../../docs/DOMAIN_STRUCTURE.md`.
 
-Waiting-list administrators must also be provisioned in `private.waitlist_admins`; the allowlist alone is insufficient. That membership is disjoint from `private.moderation_memberships`. Use different Auth accounts and passwords.
+Waiting-list administrators must also be provisioned in `private.waitlist_admins`; the allowlist alone is insufficient. That membership is disjoint from `private.moderation_memberships`. Use different Auth accounts. Waiting-list admins request a code to the approved email and verify with the code and their enrolled authenticator. Configure Supabase Auth’s Magic Link / OTP template from `supabase/templates/admin-email-code.html` before deployment. The Confirm sign up template is separate. Moderation sign-in still uses its own password and authenticator.

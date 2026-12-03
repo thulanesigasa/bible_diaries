@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   adminConfiguration,
+  adminSessionFromCookie,
   getAdminUser,
   handleAdminLogin,
   handleAdminStats,
@@ -18,6 +19,7 @@ const env = {
   SUPABASE_PUBLISHABLE_KEY: "test-public-key",
   SUPABASE_SERVICE_ROLE_KEY: "test-service-key",
   ADMIN_USER_IDS: id,
+  WAITLIST_ADMIN_LOGIN_EMAIL: "admin@example.com",
   ADMIN_RATE_LIMIT_SALT: "a".repeat(32),
   SITE_URL: "https://bible-diaries.example",
   WAITLIST_TRUSTED_IP_HEADER: "x-test-ip",
@@ -50,7 +52,7 @@ const stats = {
   })),
 };
 function request(
-  body = { email: user.email, password: "a-test-password", code: "123456" },
+  body = { email: user.email, emailCode: "01234567", code: "123456" },
   headers = {},
 ) {
   return new Request(env.SITE_URL + "/api/admin/login", {
@@ -188,12 +190,14 @@ test("admin login consumes durable limits before Auth and only sets a secure Htt
           ? { id: "challenge" }
           : { access_token: token, expires_in: 7200 },
       );
-    if (url.includes("grant_type=password"))
+    if (url.endsWith("/auth/v1/verify")) {
+      assert.deepEqual(JSON.parse(options.body), { email: user.email, token: "01234567", type: "email" });
       return Response.json({
         access_token: token,
         refresh_token: "must-not-be-saved",
         expires_in: 7200,
       });
+    }
     return Response.json(
       ["/rpc/session_is_active", "/rpc/waitlist_is_admin"].some((p) =>
         url.endsWith(p),
@@ -217,6 +221,10 @@ test("admin login consumes durable limits before Auth and only sets a secure Htt
   ])
     assert.ok(cookie.includes(flag));
   assert.ok(!cookie.includes("must-not-be-saved"));
+  const signed = cookie.split(";")[0].split("=")[1];
+  assert.equal(adminSessionFromCookie(signed, env), token);
+  assert.equal(adminSessionFromCookie(token, env), null);
+  assert.equal(adminSessionFromCookie(signed + "0", env), null);
   assert.deepEqual(await result.json(), { success: true });
   assert.equal(result.headers.get("cache-control"), "private, no-store");
 });
@@ -243,7 +251,7 @@ test("rate limits and denied admin login never return a session", async () => {
           )
         : url.includes("login_attempt")
           ? Response.json(true)
-          : url.includes("grant_type")
+          : url.endsWith("/auth/v1/verify")
             ? Response.json({ access_token: token, expires_in: 3600 })
             : Response.json({ ...user, email_confirmed_at: null }),
   });
@@ -318,12 +326,12 @@ test("logout requires the exact origin, revokes remotely and clears the cookie",
   assert.ok(valid.headers.get("set-cookie").includes("Max-Age=0"));
 });
 
-test("admin password-only, missing-factor and bad-code sessions never receive cookies", async () => {
+test("email-code-only, missing-factor and bad-authenticator sessions never receive cookies", async () => {
   for (const mode of ["no-code", "no-factor", "bad-code"]) {
     let revoked = false;
     const fetcher = async (url) => {
       if (url.includes("login_attempt")) return Response.json(true);
-      if (url.includes("grant_type"))
+      if (url.endsWith("/auth/v1/verify"))
         return Response.json({ access_token: token, expires_in: 3600 });
       if (url.includes("/logout")) {
         revoked = true;
@@ -342,7 +350,7 @@ test("admin password-only, missing-factor and bad-code sessions never receive co
     const r = await handleAdminLogin(
       request({
         email: user.email,
-        password: "test-password",
+        emailCode: "01234567",
         ...(mode === "no-code" ? {} : { code: "123456" }),
       }),
       { env, fetcher },
@@ -364,4 +372,27 @@ test('unsubscribe activity is limited to signed-in admins and strips contact dat
   }});
   assert.deepEqual(await result.json(),{total:1,today:1,recent});
   assert.match(result.headers.get('cache-control'),/no-store/);
+});
+
+test("only the configured admin address receives a code and no account or session is created", async () => {
+  const calls = [];
+  const fetcher = async (url, opts) => {
+    calls.push(url);
+    if (url.endsWith("/auth/v1/otp")) {
+      assert.deepEqual(JSON.parse(opts.body), { email: user.email, create_user: false });
+      return Response.json({});
+    }
+    assert.ok(url.endsWith("/bible_diaries_admin_login_attempt"));
+    return Response.json(true);
+  };
+  for (const email of ["other@example.com", user.email]) {
+    const result = await handleAdminLogin(request({ action: "send-code", email }), { env, fetcher });
+    assert.equal(result.status, 202);
+    assert.deepEqual(await result.json(), { requested: true });
+    assert.equal(result.headers.get("set-cookie"), null);
+  }
+  assert.equal(calls.filter(url => url.endsWith("/auth/v1/otp")).length, 1);
+  const noEmailCode = await handleAdminLogin(request({ email: user.email, password: "password", code: "123456" }), { env, fetcher });
+  assert.equal(noEmailCode.status, 400);
+  assert.equal(noEmailCode.headers.get("set-cookie"), null);
 });
