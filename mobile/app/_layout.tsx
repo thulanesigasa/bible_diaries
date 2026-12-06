@@ -20,7 +20,6 @@ import {
   StyleSheet,
   TouchableOpacity,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { supabase } from "../src/lib/supabase";
 import StoreUpdateNotice from "../components/StoreUpdateNotice";
 import UpdateModal from "../components/UpdateModal";
@@ -39,6 +38,7 @@ const AppContext = createContext<{
   hideTabBar: boolean;
   setHideTabBar: React.Dispatch<React.SetStateAction<boolean>>;
   accent: string;
+  setVerificationHold: React.Dispatch<React.SetStateAction<boolean>>;
   supabase: any;
 } | null>(null);
 
@@ -61,6 +61,7 @@ export default function RootLayout() {
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [hideTabBar, setHideTabBar] = useState(false);
+  const [verificationHold, setVerificationHold] = useState(false);
   const [toasts, setToasts] = useState<
     { id: string; message: string; type?: "success" | "error" }[]
   >([]);
@@ -70,6 +71,7 @@ export default function RootLayout() {
     useOTAUpdate();
 
   const segments = useSegments();
+  const publicVerification = verificationHold && segments[0] === "(auth)";
 
   const showToast = (
     message: string,
@@ -153,19 +155,18 @@ export default function RootLayout() {
 
   // Handle splash screen hiding
   useEffect(() => {
-    if (fontsLoaded) {
+    if (fontsLoaded || fontError) {
       SplashScreen.hideAsync();
     }
-  }, [fontsLoaded]);
+  }, [fontsLoaded, fontError]);
 
   // Derive accent from gender stored in profile
   const accent = profile?.gender === "Female" ? "#EC4899" : "#0EA5E9";
 
-  if (!fontsLoaded || (loading && !user)) {
+  if ((!fontsLoaded && !fontError) || (loading && !user)) {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color={accent} />
-        <Text style={styles.loadingText}>Aligning hearts...</Text>
       </View>
     );
   }
@@ -181,21 +182,24 @@ export default function RootLayout() {
         hideTabBar,
         setHideTabBar,
         accent,
+        setVerificationHold,
         supabase,
       }}
     >
-      <AppLockGate userId={user?.id}>
+      <AppLockGate userId={user?.id} publicVerification={publicVerification}>
         <EligibilityGate
           user={user}
           bypass={
+            publicVerification ||
             segments.join("/").endsWith("reset-password") ||
             segments.join("/").endsWith("complete-registration") ||
             segments[0] === "policies" ||
             segments[0] === "help" || segments[0] === "auth"
           }
+          verificationHold={verificationHold}
           onReady={() => user && fetchProfile(user.id)}
         >
-          <ActivityNotifications><AppNavigator accent={accent} /></ActivityNotifications>
+          <ActivityNotifications><AppNavigator accent={accent} verificationHold={verificationHold} /></ActivityNotifications>
         </EligibilityGate>
 
         {/* Floating Toast notification HUD overlay */}
@@ -232,15 +236,9 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   loadingContainer: {
     flex: 1,
-    backgroundColor: "#F8FAFC",
+    backgroundColor: "#fff",
     alignItems: "center",
     justifyContent: "center",
-  },
-  loadingText: {
-    marginTop: 12,
-    color: "#475569",
-    fontStyle: "italic",
-    fontSize: 15,
   },
   toastContainer: {
     position: "absolute",

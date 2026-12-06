@@ -10,7 +10,7 @@ const ts = mobileRequire('typescript');
 
 // Render the actual gate and navigator together. The router double records
 // screen mounting; a hidden View does not prevent these child effects.
-function renderStartup(user, status, bypass = false) {
+function renderStartup(user, status, bypass = false, verificationHold = false) {
   const mounted = [];
   const View = ({ children }) => React.createElement('div', null, children);
   const Stack = ({ children }) => React.createElement(React.Fragment, null, children);
@@ -19,7 +19,7 @@ function renderStartup(user, status, bypass = false) {
   let stateIndex = 0;
   const mocks = {
     react: { ...React, useState: initial => React.useState(stateIndex++ === 0 ? status : initial) },
-    'react-native': { View, Text: View, TouchableOpacity: View, StyleSheet: { create: s => s } },
+    'react-native': { View, Text: View, TouchableOpacity: View, ActivityIndicator: View, StyleSheet: { create: s => s } },
     'expo-router': { Stack, useRouter: () => ({ replace() {} }), useSegments: () => ['(auth)', 'login'] },
     './KeyboardForm': { KeyboardForm: View },
     '../src/lib/supabase': { supabase: {} },
@@ -43,8 +43,8 @@ function renderStartup(user, status, bypass = false) {
   const gate = load('EligibilityGate');
   mocks['./EligibilityGate'] = gate;
   const Navigator = load('AppNavigator').default;
-  renderToStaticMarkup(React.createElement(gate.default, { user, bypass }, React.createElement(Navigator, { accent: '#0EA5E9' })));
-  return mounted;
+  const markup = renderToStaticMarkup(React.createElement(gate.default, { user, bypass, verificationHold }, React.createElement(Navigator, { accent: '#0EA5E9', verificationHold })));
+  return { mounted, markup };
 }
 
 for (const [name, user, status, bypass] of [
@@ -57,7 +57,7 @@ for (const [name, user, status, bypass] of [
   ['public route bypass while blocked', { id: 'alice' }, null, true],
 ]) {
   test(`startup does not mount member screens when ${name}`, () => {
-    const mounted = renderStartup(user, status, bypass);
+    const { mounted } = renderStartup(user, status, bypass);
     assert.ok(mounted.includes('(auth)'));
     assert.ok(mounted.includes('auth/confirm'));
     assert.ok(mounted.includes('policies/[slug]'));
@@ -69,9 +69,24 @@ for (const [name, user, status, bypass] of [
   });
 }
 test('eligible current account mounts member screens', () => {
-  const mounted = renderStartup({ id: 'alice' }, { account: 'alice', ready: true });
+  const { mounted } = renderStartup({ id: 'alice' }, { account: 'alice', ready: true });
   assert.ok(mounted.includes('(tabs)'));
   assert.ok(mounted.includes('post/[id]'));
   assert.ok(mounted.includes('chat/[id]'));
   assert.ok(mounted.includes('settings/account'));
+});
+
+
+test('ordinary startup does not flash the account-access screen while checking', () => {
+  const { markup } = renderStartup({ id: 'alice' }, null);
+  assert.doesNotMatch(markup, /Your account access|Opening your account details|Check again|Sign out/);
+  const blocked = renderStartup({ id: 'alice' }, { account: 'alice', ready: false, guardian_status: 'pending' });
+  assert.match(blocked.markup, /parent or legal guardian must approve/);
+});
+
+test('accepting an OTP does not mount Home until the success sheet is acknowledged', () => {
+  const user = { id: 'alice' };
+  const ready = { account: 'alice', ready: true };
+  assert.equal(renderStartup(user, ready, true, true).mounted.includes('(tabs)'), false);
+  assert.equal(renderStartup(user, ready, true, false).mounted.includes('(tabs)'), true);
 });
