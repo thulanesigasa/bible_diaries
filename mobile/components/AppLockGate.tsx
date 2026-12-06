@@ -24,9 +24,11 @@ import { useSecurePasswordCapture } from "../src/hooks/useSecurePasswordCapture"
 import { supabase } from "../src/lib/supabase";
 export default function AppLockGate({
   userId,
+  publicVerification = false,
   children,
 }: {
   userId?: string;
+  publicVerification?: boolean;
   children: React.ReactNode;
 }) {
   const [policy, setPolicy] = useState<LockPolicy>(DEFAULT_LOCK),
@@ -129,7 +131,9 @@ export default function AppLockGate({
       setBusy(false);
     }
   };
-  if (userId && loadedFor !== userId && Platform.OS !== "web")
+  // The root keeps private routes unavailable during verification. Keep the public
+  // code screen mounted while the newly signed-in account’s lock settings load.
+  if (!publicVerification && userId && loadedFor !== userId && Platform.OS !== "web")
     return (
       <View style={s.center}>
         <ActivityIndicator />

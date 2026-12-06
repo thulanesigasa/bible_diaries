@@ -4,8 +4,12 @@ import { useMemberAccess } from "./EligibilityGate";
 
 // The navigator stays mounted for public deep links and eligibility redirects,
 // but member screens cannot mount (or query the database) before access is ready.
-export default function AppNavigator({ accent }: { accent: string }) {
-  const canAccess = useMemberAccess();
+export default function AppNavigator({
+  accent,
+  verificationHold = false,
+}: { accent: string; verificationHold?: boolean }) {
+  const memberAccess = useMemberAccess();
+  const canAccess = memberAccess && !verificationHold;
   const router = useRouter();
   const segments = useSegments();
   useEffect(() => {

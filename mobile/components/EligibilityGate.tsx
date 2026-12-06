@@ -10,6 +10,7 @@ import {
   Share,
   StyleSheet,
   AppState,
+  ActivityIndicator,
   DeviceEventEmitter,
 } from "react-native";
 import { useRouter } from "expo-router";
@@ -22,33 +23,42 @@ export default function EligibilityGate({
   user,
   children,
   bypass = false,
+  verificationHold = false,
   onReady,
 }: {
   user: any;
   children: React.ReactNode;
   bypass?: boolean;
+  verificationHold?: boolean;
   onReady?: () => void;
 }) {
   const router = useRouter(),
     [status, setStatus] = useState<any>(null),
-    [error, setError] = useState("");
+    [issue, setIssue] = useState<{ account: string; message: string } | null>(null);
   const generation = useRef(0),
     ready = useRef(false);
   function receive(data: any) {
     setStatus({ ...data, account: user.id });
-    setError("");
+    setIssue(null);
     if (data.ready && !ready.current) onReady?.();
     ready.current = !!data.ready;
   }
   async function load() {
     const g = ++generation.current;
+    setIssue(null);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
     try {
-      const { data, error } = await supabase.rpc("eligibility_status");
+      const { data, error } = await supabase.rpc("eligibility_status").abortSignal(controller.signal);
       if (error) throw error;
       if (g === generation.current) receive(data);
     } catch (e: any) {
       if (g === generation.current)
-        setError(userError(e, "Could not check access. Retry."));
+        setIssue({ account: user.id, message: controller.signal.aborted
+          ? "Could not check access. Please try again."
+          : userError(e, "Could not check access. Retry.") });
+    } finally {
+      clearTimeout(timeout);
     }
   }
   useEffect(() => {
@@ -79,34 +89,36 @@ export default function EligibilityGate({
   }, [status, bypass, user?.id]);
   // A public-route bypass affects the panel only; it never grants member access.
   const canAccess = !!(user && status?.account === user.id && status.ready);
+  const current = status?.account === user?.id ? status : null;
+  const error = issue?.account === user?.id ? issue?.message : null;
+  const checking = (!current || current.setup_required) && !error;
   const content = !user || bypass || canAccess ? children : (
     <>
       <View style={{ flex: 1, display: "none" }} pointerEvents="none">
         {children}
       </View>
-      <KeyboardForm style={s.screen} contentContainerStyle={s.page}>
+      {checking ? (
+        <View style={s.loading} accessibilityLabel="Opening Bible Diaries" accessibilityState={{ busy: true }}>
+          <ActivityIndicator color="#0284c7" />
+        </View>
+      ) : <KeyboardForm style={s.screen} contentContainerStyle={s.page}>
         <Text style={s.brand}>BIBLE DIARIES</Text>
         <Text accessibilityRole="header" style={s.title}>
-          {status?.mfa_required
-            ? "Verify your authenticator"
-            : status?.setup_required
-              ? "Finishing registration"
-              : "Your account access"}
+          {error ? "Couldn’t check access" : current?.mfa_required
+            ? "Verify your authenticator" : "Your account access"}
         </Text>
-        {!status || status.setup_required ? (
-          <Text style={s.text}>Opening your account details…</Text>
-        ) : status.mfa_required ? (
+        {error ? null : current?.mfa_required ? (
           <MfaSettings challengeOnly onVerified={load} />
         ) : (
           <>
             <Text style={s.text}>
-              {status.guardian_status === "revoked"
+              {current.guardian_status === "revoked"
                 ? "Guardian permission has been withdrawn. Contact your guardian or support."
                 : "Your signup details are saved. Your parent or legal guardian must approve participation using their own verified adult account."}
             </Text>
             <Text style={s.text}>
               Guardian:{" "}
-              {status.guardian_email ||
+              {current.guardian_email ||
                 "Contact support to correct the guardian address."}
             </Text>
             <TouchableOpacity
@@ -158,13 +170,14 @@ export default function EligibilityGate({
         >
           <Text style={s.link}>Sign out</Text>
         </TouchableOpacity>
-      </KeyboardForm>
+      </KeyboardForm>}
     </>
   );
-  return <MemberAccessContext.Provider value={canAccess}>{content}</MemberAccessContext.Provider>;
+  return <MemberAccessContext.Provider value={canAccess && !verificationHold}>{content}</MemberAccessContext.Provider>;
 }
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#fff" },
+  loading: { flex: 1, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
   page: {
     padding: 24,
     paddingTop: 64,
