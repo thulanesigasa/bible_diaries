@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Easing, Modal, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { AccessibilityInfo, Animated, Easing, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Check } from "lucide-react-native";
 import { FormInput } from "./KeyboardForm";
@@ -118,26 +118,31 @@ export function SignupSuccessSheet({ visible, accent, onContinue }: {
       <Animated.View accessibilityViewIsModal style={[s.sheet, { opacity: progress, transform: [{
         translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [42, 0] }),
       }] }]}>
-        <SafeAreaView edges={["bottom"]} style={s.sheetContent}>
-          <View style={s.celebration}>
-            <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={s.confetti}>
-              {CONFETTI.map((piece, index) => <View key={index} style={{
-                position: "absolute", left: piece.x, top: piece.y,
-                width: piece.width, height: piece.height,
-                opacity: piece.opacity, borderRadius: piece.width === piece.height ? 5 : 2,
-                backgroundColor: accent, transform: [{ rotate: `${piece.rotation}deg` }],
-              }} />)}
+        <SafeAreaView edges={["bottom"]} style={s.sheetSafeArea}>
+          <ScrollView bounces={false} contentContainerStyle={s.sheetContent}>
+            <View style={s.celebration}>
+              <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={s.confetti}>
+                {CONFETTI.map((piece, index) => <View key={index} style={{
+                  position: "absolute", left: piece.x, top: piece.y,
+                  width: piece.width, height: piece.height,
+                  opacity: piece.opacity, borderRadius: piece.width === piece.height ? 5 : 2,
+                  backgroundColor: accent, transform: [{ rotate: `${piece.rotation}deg` }],
+                }} />)}
+              </View>
+              <View
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={[s.badge, { backgroundColor: accent + "24" }]}
+              >
+                <Check size={42} color={accent} strokeWidth={3} />
+              </View>
             </View>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel="Email verified"
-              accessibilityHint="Continues to Home"
-              style={[s.badge, { backgroundColor: accent + "24" }]}
-              onPress={onContinue}
-            >
-              <Check size={42} color={accent} strokeWidth={3} />
+            <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={s.successTitle}>Email verified</Text>
+            <Text style={s.successText}>Your email address has been confirmed.</Text>
+            <TouchableOpacity accessibilityRole="button" style={[s.continueButton, { backgroundColor: accent }]} onPress={onContinue}>
+              <Text style={s.continueText}>Continue</Text>
             </TouchableOpacity>
-          </View>
+          </ScrollView>
         </SafeAreaView>
       </Animated.View>
     </View>
@@ -152,8 +157,13 @@ const s = StyleSheet.create({
   digit: { fontSize: 17, fontWeight: "700", color: "#172033", fontVariant: ["tabular-nums"] },
   input: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, color: "transparent", backgroundColor: "transparent", padding: 0, fontSize: 16, opacity: 0.02 },
   scrim: { flex: 1, backgroundColor: "#0f172a66", justifyContent: "flex-end" },
-  sheet: { width: "100%", maxWidth: 540, alignSelf: "center", borderTopLeftRadius: 30, borderTopRightRadius: 30, backgroundColor: "#fff" },
-  sheetContent: { padding: 24, alignItems: "center" },
+  sheet: { width: "100%", maxWidth: 540, maxHeight: "92%", alignSelf: "center", borderTopLeftRadius: 30, borderTopRightRadius: 30, backgroundColor: "#fff" },
+  sheetSafeArea: { flexShrink: 1 },
+  sheetContent: { padding: 24, alignItems: "center", gap: 8 },
+  successTitle: { fontSize: 26, fontWeight: "800", color: "#172033", textAlign: "center" },
+  successText: { fontSize: 15, lineHeight: 22, color: "#475569", textAlign: "center" },
+  continueButton: { alignSelf: "stretch", minHeight: 52, borderRadius: 14, justifyContent: "center", alignItems: "center", padding: 12, marginTop: 12 },
+  continueText: { fontSize: 16, fontWeight: "800", color: "#101828", textAlign: "center" },
   celebration: { width: 160, height: 116, alignItems: "center", justifyContent: "center" },
   confetti: { ...StyleSheet.absoluteFill },
   badge: { width: 76, height: 76, borderRadius: 28, alignItems: "center", justifyContent: "center", marginTop: 5 },

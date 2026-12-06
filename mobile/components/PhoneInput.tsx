@@ -167,7 +167,7 @@ export default function PhoneInput({
    * the international country code in the database.
    */
   const handleTextChange = (rawText: string) => {
-    // Keep only digits and spacing
+    // Keep only digits
     const digitsOnly = rawText.replace(/[^\d]/g, '');
     // Strip any leading 0s
     const cleanNumber = digitsOnly.replace(/^0+/, '');
@@ -203,7 +203,8 @@ export default function PhoneInput({
           placeholderTextColor="#94A3B8"
           value={phoneNumber}
           onChangeText={handleTextChange}
-          keyboardType="numbers-and-punctuation"
+          accessibilityLabel="Phone number"
+          keyboardType="number-pad"
           returnKeyType={returnKeyType}
           returnKeyLabel={returnKeyLabel}
           blurOnSubmit={blurOnSubmit}
