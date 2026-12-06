@@ -15,7 +15,7 @@ import {ageAt,POLICY_VERSION} from '../../shared/launch-safety.mjs';
 import {validUsername,signupPasswordChecks} from '../../shared/signup-fields.mjs';
 import {emailReturnUrl} from '../../shared/auth-return.mjs';
 import {Platform} from 'react-native';
-import {normalizeSignupCode,validSignupCode,confirmSignupCode} from '../../shared/signup-otp.mjs';
+import {SIGNUP_CODE_LENGTH,readSignupCodeInput,confirmSignupCode} from '../../shared/signup-otp.mjs';
 import {userError} from '../../shared/user-error.mjs';
 import {useApp} from '../app/_layout';
 import {SignupCodeEntry, SignupSuccessSheet} from './SignupCodeEntry';
@@ -23,7 +23,7 @@ const STEPS=['Personal details','Profile details','Birth date','Terms & privacy'
 export default function RegistrationFlow({existing=false,verifyOnly=false}:{existing?:boolean,verifyOnly?:boolean}){
  const router=useRouter(),guard=useSecurePasswordCapture(),pending=useRef(false);
  const {setVerificationHold}=useApp();
- const [verified,setVerified]=useState(false),[verifiedGender,setVerifiedGender]=useState<string|null>(null),[invalid,setInvalid]=useState(false),[failure,setFailure]=useState(0);
+ const [verified,setVerified]=useState(false),[verifiedGender,setVerifiedGender]=useState<string|null>(null),[invalid,setInvalid]=useState(false),[failure,setFailure]=useState(0),[canRetry,setCanRetry]=useState(false);
  useEffect(()=>()=>setVerificationHold(false),[setVerificationHold]);
  const [step,setStep]=useState(existing?2:0),[first,setFirst]=useState(''),[surname,setSurname]=useState(''),[username,setUsername]=useState(''),[email,setEmail]=useState(''),[gender,setGender]=useState(''),[countryCode,setCountryCode]=useState('+27'),[phone,setPhone]=useState(''),[address,setAddress]=useState(''),[avatar,setAvatar]=useState<string|null>(null),[birth,setBirth]=useState(''),[guardian,setGuardian]=useState(''),[accepted,setAccepted]=useState(false),[password,setPassword]=useState(''),[confirm,setConfirm]=useState(''),[showPassword,setShowPassword]=useState(false),[showConfirm,setShowConfirm]=useState(false),[busy,setBusy]=useState(false),[photoBusy,setPhotoBusy]=useState(false),[message,setMessage]=useState(''),[done,setDone]=useState(verifyOnly),[code,setCode]=useState(''),[resendSeconds,setResendSeconds]=useState(0),[account,setAccount]=useState<any>(null);
  const accent=(verifiedGender ?? gender).toLowerCase()==='female'?'#EC4899':'#0EA5E9',age=ageAt(birth),checks=signupPasswordChecks(password);
@@ -56,23 +56,28 @@ export default function RegistrationFlow({existing=false,verifyOnly=false}:{exis
  async function resend(){
   if(pending.current||resendSeconds||verified)return;
   if(!/^\S+@\S+\.\S+$/.test(email.trim())){setMessage('Enter the email address you used to register.');return;}
-  pending.current=true;setBusy(true);setCode('');setInvalid(false);
+  pending.current=true;setBusy(true);setCode('');setInvalid(false);setCanRetry(false);
   try{const {error}=await supabase.auth.resend({type:'signup',email:email.trim(),options:{emailRedirectTo:emailReturnUrl({platform:Platform.OS,origin:Platform.OS==='web'?(globalThis as any).location?.origin:undefined,configured:process.env.EXPO_PUBLIC_AUTH_REDIRECT_URL})}});if(error)throw error;setMessage('If the address needs verification, check your inbox for a new email.');}
   catch{setMessage('We couldn’t request a new code. Wait a moment and try again.');}
   finally{setResendSeconds(60);setBusy(false);pending.current=false;}
  }
  function editCode(value:string){
-  setCode(normalizeSignupCode(value).replace(/[^0-9]/g,''));
+  if(pending.current||verified)return;
+  const {digits,complete}=readSignupCodeInput(value);
+  if(digits===code)return;
+  setCode(digits);
   setInvalid(false);
+  setCanRetry(false);
   setMessage('');
+  if(complete)void verify(digits);
  }
- async function verify(){
-  if(pending.current||verified||!validSignupCode(code))return;
-  if(!/^\S+@\S+\.\S+$/.test(email.trim())){setMessage('Enter the email address you used to register.');return;}
+ async function verify(fullCode:string){
+  if(pending.current||verified||fullCode.length!==SIGNUP_CODE_LENGTH)return;
+  if(!/^\S+@\S+\.\S+$/.test(email.trim())){setMessage('Enter the email address you used to register first.');return;}
   setVerificationHold(true);
-  pending.current=true;setBusy(true);setMessage('');setInvalid(false);
+  pending.current=true;setBusy(true);setMessage('');setInvalid(false);setCanRetry(false);
   try{
-   const verifiedUser=await confirmSignupCode(supabase.auth,email,code);
+   const verifiedUser=await confirmSignupCode(supabase.auth,email,fullCode);
    if(verifiedUser){
     Keyboard.dismiss();
     const profileGender=verifiedUser.user_metadata?.gender;
@@ -83,7 +88,10 @@ export default function RegistrationFlow({existing=false,verifyOnly=false}:{exis
     setFailure(n=>n+1);
     setMessage('That code is invalid or expired. Use the latest email or request a new code.');
    }
-  }catch{setMessage('We couldn’t verify the code right now. Please try again.');}
+  }catch{
+   setMessage('We couldn’t verify the code right now. Please try again.');
+   setCanRetry(true);
+  }
   finally{pending.current=false;setBusy(false);}
  }
  function continueHome(){
@@ -110,11 +118,12 @@ export default function RegistrationFlow({existing=false,verifyOnly=false}:{exis
     </View>
    </>}
    {done&&<View style={s.form}>
-    {verifyOnly?input('Email address',email,v=>{setEmail(v);editCode('');},{keyboardType:'email-address',autoComplete:'email',autoCapitalize:'none',maxLength:254,editable:!busy&&!verified}):<Text style={s.note}>Enter the full code we sent to {email.trim()}.</Text>}
-    <SignupCodeEntry code={code} onChange={editCode} onVerify={verify} accent={accent} disabled={busy} invalid={invalid} verified={verified} failure={failure}/>
+    {verifyOnly?input('Email address',email,v=>{setEmail(v);editCode('');},{keyboardType:'email-address',autoComplete:'email',autoCapitalize:'none',maxLength:254,editable:!busy&&!verified}):<Text style={s.note}>Enter the eight-digit code we sent to {email.trim()}.</Text>}
+    <SignupCodeEntry code={code} onChange={editCode} accent={accent} disabled={busy} invalid={invalid} verified={verified} failure={failure}/>
     {!!message&&<Text accessibilityRole="alert" style={invalid?s.error:s.note}>{message}</Text>}
-    {code.length>10&&<Text accessibilityRole="alert" style={s.error}>Enter only the digits in your email code.</Text>}
-    <TouchableOpacity accessibilityRole="button" disabled={busy||verified||!validSignupCode(code)} style={[s.btnPrimary,{backgroundColor:accent},(busy||verified||!validSignupCode(code))&&s.btnDisabled]} onPress={verify}><Text style={s.btnText}>{busy?'Please wait…':'Verify email'}</Text></TouchableOpacity>
+    {code.length>SIGNUP_CODE_LENGTH&&<Text accessibilityRole="alert" style={s.error}>Your email code should have eight digits.</Text>}
+    {busy&&!verified&&<View accessibilityLabel="Checking your code" accessibilityState={{busy:true}} style={s.verifying}><ActivityIndicator color={accent}/><Text style={s.note}>Checking your code…</Text></View>}
+    {canRetry&&!busy&&<TouchableOpacity accessibilityRole="button" onPress={()=>void verify(code)}><Text style={[s.linkText,{color:accent}]}>Try again</Text></TouchableOpacity>}
     <TouchableOpacity accessibilityRole="button" disabled={busy||verified||resendSeconds>0} onPress={resend}><Text style={[s.linkText,{color:accent}]}>{resendSeconds?`Resend available in ${resendSeconds}s`:'Didn’t get a code? Resend'}</Text></TouchableOpacity>
    </View>}
    <TouchableOpacity accessibilityRole="button" disabled={busy||verified} style={s.footerLinkRow} onPress={()=>existing?supabase.auth.signOut({scope:'local'}):router.replace('/(auth)/login')}><Text style={[s.linkText,{color:accent}]}>{existing?'Sign out':'Already registered? Sign in'}</Text></TouchableOpacity>
@@ -145,6 +154,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 20,
   },
+  verifying: { flexDirection: "row", alignItems: "center", gap: 8 },
   verifyHeader: { alignItems: "flex-start" },
   logoRow: {
     flexDirection: 'row',

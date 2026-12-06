@@ -3,8 +3,18 @@ import { AccessibilityInfo, Animated, Easing, Modal, StyleSheet, Text, Touchable
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Check } from "lucide-react-native";
 import { FormInput } from "./KeyboardForm";
+import { SIGNUP_CODE_LENGTH } from "../../shared/signup-otp.mjs";
 
-const DEFAULT_CODE_LENGTH = 8;
+const CONFETTI = [
+  { x: 8, y: 31, width: 7, height: 12, rotation: -36, opacity: 0.55 },
+  { x: 28, y: 8, width: 5, height: 5, rotation: 0, opacity: 0.8 },
+  { x: 54, y: 0, width: 5, height: 9, rotation: -18, opacity: 0.43 },
+  { x: 104, y: 3, width: 6, height: 10, rotation: 32, opacity: 0.75 },
+  { x: 133, y: 16, width: 6, height: 6, rotation: 0, opacity: 0.48 },
+  { x: 147, y: 39, width: 6, height: 12, rotation: 42, opacity: 0.8 },
+  { x: 139, y: 77, width: 5, height: 5, rotation: 0, opacity: 0.64 },
+  { x: 20, y: 80, width: 7, height: 7, rotation: 26, opacity: 0.70 },
+];
 const noDismiss = () => {};
 
 function useReduceMotion() {
@@ -20,10 +30,9 @@ function useReduceMotion() {
   return reduced;
 }
 
-export function SignupCodeEntry({ code, onChange, onVerify, accent, disabled, invalid, verified, failure }: {
+export function SignupCodeEntry({ code, onChange, accent, disabled, invalid, verified, failure }: {
   code: string;
   onChange: (code: string) => void;
-  onVerify: () => void;
   accent: string;
   disabled: boolean;
   invalid: boolean;
@@ -34,7 +43,7 @@ export function SignupCodeEntry({ code, onChange, onVerify, accent, disabled, in
   const reduced = useReduceMotion();
   const shake = useRef(new Animated.Value(0)).current;
   const pulse = useRef(new Animated.Value(1)).current;
-  const count = verified && code.length ? code.length : Math.min(10, Math.max(DEFAULT_CODE_LENGTH, code.length));
+  const count = SIGNUP_CODE_LENGTH;
   useEffect(() => {
     if (!failure || !invalid || reduced !== false) return;
     const motion = Animated.sequence([-8, 8, -6, 6, -3, 0].map((toValue) =>
@@ -80,8 +89,6 @@ export function SignupCodeEntry({ code, onChange, onVerify, accent, disabled, in
         keyboardType="number-pad"
         textContentType="oneTimeCode"
         autoComplete="one-time-code"
-        returnKeyType="go"
-        onSubmitEditing={onVerify}
         maxLength={80}
         caretHidden
         style={s.input}
@@ -112,12 +119,25 @@ export function SignupSuccessSheet({ visible, accent, onContinue }: {
         translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [42, 0] }),
       }] }]}>
         <SafeAreaView edges={["bottom"]} style={s.sheetContent}>
-          <View style={[s.badge, { backgroundColor: accent + "24" }]}><Check size={37} color={accent} strokeWidth={3} /></View>
-          <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={s.title}>Email verified</Text>
-          <Text style={s.description}>Your email address has been confirmed.</Text>
-          <TouchableOpacity accessibilityRole="button" style={[s.button, { backgroundColor: accent }]} onPress={onContinue}>
-            <Text style={s.buttonLabel}>OK</Text>
-          </TouchableOpacity>
+          <View style={s.celebration}>
+            <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={s.confetti}>
+              {CONFETTI.map((piece, index) => <View key={index} style={{
+                position: "absolute", left: piece.x, top: piece.y,
+                width: piece.width, height: piece.height,
+                opacity: piece.opacity, borderRadius: piece.width === piece.height ? 5 : 2,
+                backgroundColor: accent, transform: [{ rotate: `${piece.rotation}deg` }],
+              }} />)}
+            </View>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Email verified"
+              accessibilityHint="Continues to Home"
+              style={[s.badge, { backgroundColor: accent + "24" }]}
+              onPress={onContinue}
+            >
+              <Check size={42} color={accent} strokeWidth={3} />
+            </TouchableOpacity>
+          </View>
         </SafeAreaView>
       </Animated.View>
     </View>
@@ -133,10 +153,8 @@ const s = StyleSheet.create({
   input: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, color: "transparent", backgroundColor: "transparent", padding: 0, fontSize: 16, opacity: 0.02 },
   scrim: { flex: 1, backgroundColor: "#0f172a66", justifyContent: "flex-end" },
   sheet: { width: "100%", maxWidth: 540, alignSelf: "center", borderTopLeftRadius: 30, borderTopRightRadius: 30, backgroundColor: "#fff" },
-  sheetContent: { padding: 24, alignItems: "center", gap: 12 },
-  badge: { width: 76, height: 76, borderRadius: 28, alignItems: "center", justifyContent: "center", marginBottom: 4 },
-  title: { fontSize: 26, fontWeight: "800", color: "#172033", textAlign: "center" },
-  description: { fontSize: 15, lineHeight: 22, color: "#475569", textAlign: "center" },
-  button: { alignSelf: "stretch", minHeight: 52, borderRadius: 14, alignItems: "center", justifyContent: "center", marginTop: 10 },
-  buttonLabel: { fontSize: 16, fontWeight: "800", color: "#0f172a" },
+  sheetContent: { padding: 24, alignItems: "center" },
+  celebration: { width: 160, height: 116, alignItems: "center", justifyContent: "center" },
+  confetti: { ...StyleSheet.absoluteFill },
+  badge: { width: 76, height: 76, borderRadius: 28, alignItems: "center", justifyContent: "center", marginTop: 5 },
 });
