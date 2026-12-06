@@ -10,7 +10,7 @@ const ts = mobileRequire('typescript');
 
 // Render the actual gate and navigator together. The router double records
 // screen mounting; a hidden View does not prevent these child effects.
-function renderStartup(user, status, bypass = false, verificationHold = false) {
+function renderStartup(user, status, bypass = false, verificationHold = false, issue = null) {
   const mounted = [];
   const View = ({ children }) => React.createElement('div', null, children);
   const Stack = ({ children }) => React.createElement(React.Fragment, null, children);
@@ -18,13 +18,18 @@ function renderStartup(user, status, bypass = false, verificationHold = false) {
   Stack.Screen = ({ name }) => { mounted.push(name); return null; };
   let stateIndex = 0;
   const mocks = {
-    react: { ...React, useState: initial => React.useState(stateIndex++ === 0 ? status : initial) },
-    'react-native': { View, Text: View, TouchableOpacity: View, ActivityIndicator: View, StyleSheet: { create: s => s } },
+    react: { ...React, useState: initial => React.useState([status, issue][stateIndex++] ?? initial) },
+    'react-native': { View, Text: View, TouchableOpacity: View, ActivityIndicator: View, Image: View, StyleSheet: { create: s => s } },
     'expo-router': { Stack, useRouter: () => ({ replace() {} }), useSegments: () => ['(auth)', 'login'] },
     './KeyboardForm': { KeyboardForm: View },
     '../src/lib/supabase': { supabase: {} },
     './MfaSettings': { default: View, __esModule: true },
-    '../../shared/user-error.mjs': { userError: () => 'Could not check access.' },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
+    'lucide-react-native': Object.fromEntries(
+      ['ChevronRight', 'Heart', 'LifeBuoy', 'LockKeyhole', 'LogOut', 'MailCheck',
+        'RefreshCw', 'ShieldAlert', 'ShieldCheck', 'Sparkles'].map(name => [name, View]),
+    ),
+    '../assets/images/icon.png': 'bible-diaries-icon',
   };
   function load(file) {
     const source = readFileSync(new URL(`../../mobile/components/${file}.tsx`, import.meta.url), 'utf8');
@@ -43,7 +48,7 @@ function renderStartup(user, status, bypass = false, verificationHold = false) {
   const gate = load('EligibilityGate');
   mocks['./EligibilityGate'] = gate;
   const Navigator = load('AppNavigator').default;
-  const markup = renderToStaticMarkup(React.createElement(gate.default, { user, bypass, verificationHold }, React.createElement(Navigator, { accent: '#0EA5E9', verificationHold })));
+  const markup = renderToStaticMarkup(React.createElement(gate.default, { user, bypass, verificationHold, accent: '#0EA5E9' }, React.createElement(Navigator, { accent: '#0EA5E9', verificationHold })));
   return { mounted, markup };
 }
 
@@ -81,7 +86,7 @@ test('ordinary startup does not flash the account-access screen while checking',
   const { markup } = renderStartup({ id: 'alice' }, null);
   assert.doesNotMatch(markup, /Your account access|Opening your account details|Check again|Sign out/);
   const blocked = renderStartup({ id: 'alice' }, { account: 'alice', ready: false, guardian_status: 'pending' });
-  assert.match(blocked.markup, /parent or legal guardian must approve/);
+  assert.match(blocked.markup, /Waiting for guardian approval/);
 });
 
 test('accepting an OTP does not mount Home until the success sheet is acknowledged', () => {
@@ -89,4 +94,15 @@ test('accepting an OTP does not mount Home until the success sheet is acknowledg
   const ready = { account: 'alice', ready: true };
   assert.equal(renderStartup(user, ready, true, true).mounted.includes('(tabs)'), false);
   assert.equal(renderStartup(user, ready, true, false).mounted.includes('(tabs)'), true);
+});
+
+test('account check errors show the right recovery action without unlocking member screens', () => {
+  const user = { id: 'alice' };
+  const email = renderStartup(user, null, false, false, { account: user.id, kind: 'email' });
+  assert.match(email.markup, /Confirm your email.*Back to sign in/);
+  assert.equal(email.mounted.includes('(tabs)'), false);
+  const retry = renderStartup(user, null, false, false, { account: user.id, kind: 'retry' });
+  assert.match(retry.markup, /Couldn’t check access.*Check again/);
+  assert.doesNotMatch(retry.markup, /Back to sign in/);
+  assert.equal(retry.mounted.includes('(tabs)'), false);
 });
