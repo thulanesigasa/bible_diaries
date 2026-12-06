@@ -189,6 +189,7 @@ export default function RootLayout() {
       <AppLockGate userId={user?.id} publicVerification={publicVerification}>
         <EligibilityGate
           user={user}
+          accent={accent}
           bypass={
             publicVerification ||
             segments.join("/").endsWith("reset-password") ||
