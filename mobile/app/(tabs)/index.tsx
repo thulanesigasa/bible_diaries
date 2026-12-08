@@ -1,3 +1,5 @@
+import { cannotReachService } from "../../src/lib/offline-feed.mjs";
+import { saveCachedDiaries } from "../../src/lib/offline-feed-storage";
 import ReportButton from "../../components/ReportButton";
 import { useDiarySettings } from "../../src/hooks/useDiarySettings";
 import { useReadingStyle } from "../../src/hooks/useReadingStyle";
@@ -6,6 +8,8 @@ import {
   View,
   Text,
   FlatList,
+  DeviceEventEmitter,
+  type ViewToken,
   TextInput,
   TouchableOpacity,
   StyleSheet,
@@ -286,6 +290,16 @@ export default function FeedScreen() {
     useApp();
   const router = useRouter();
   const mounted = useRef(true);
+  const owner = useRef<string | null>(null);
+  owner.current = user?.id ?? null;
+  const cacheSource = useRef<{ owner: string; posts: any[]; observedAt: number } | null>(null);
+  const viewability = useRef({ minimumViewTime: 750, viewAreaCoveragePercentThreshold: 35 }).current;
+  const recordViews = useRef(({ changed }: { changed: ViewToken[] }) => {
+    const source = cacheSource.current;
+    if (!source || !mounted.current || owner.current !== source.owner) return;
+    const seen = changed.filter(item => item.isViewable && typeof item.item?.id === "string").map(item => item.item.id);
+    if (seen.length) saveCachedDiaries(source.owner, source.posts, seen, source.observedAt);
+  }).current;
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -314,26 +328,42 @@ export default function FeedScreen() {
     setHideTabBar(false);
   };
 
-  const fetchPosts = async () => {
-    if (!user?.id) return;
+  const fetchPosts = async (manual = false) => {
+    const account = user?.id;
+    if (!account) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    const reportFailure = (error: any) => {
+      if (Platform.OS !== "web" && (controller.signal.aborted || cannotReachService(error))) {
+        if (manual) showToast("No internet connection. Try again when you’re back online.", "error");
+        DeviceEventEmitter.emit("diary-feed-offline", account);
+      } else {
+        showToast("Couldn’t refresh reflections. Please try again.", "error");
+      }
+    };
     try {
       const { data, error } = await supabase
         .from("diaries")
         .select(
           "*, owned_by_me, profiles!author_id(*), likes(*), comments(*, owned_by_me), favorites(*)",
         )
-        .order("created_at", { ascending: false });
+        .order("created_at", { ascending: false })
+        .abortSignal(controller.signal);
 
-      if (!mounted.current) return;
-      if (error) {
-        showToast(error.message, "error");
-      } else {
-        setPosts(data || []);
+      if (!mounted.current || owner.current !== account) return;
+      if (error) reportFailure(error);
+      else {
+        const reflections = data ?? [];
+        const observedAt = Date.now();
+        cacheSource.current = { owner: account, posts: reflections, observedAt };
+        saveCachedDiaries(account, reflections, [], observedAt);
+        setPosts(reflections);
       }
-    } catch (e) {
-      console.error("Operation failed.");
+    } catch (error) {
+      if (mounted.current && owner.current === account) reportFailure(error);
     } finally {
-      if (mounted.current) {
+      clearTimeout(timer);
+      if (mounted.current && owner.current === account) {
         setLoading(false);
         setRefreshing(false);
       }
@@ -348,8 +378,7 @@ export default function FeedScreen() {
 
   const handleRefresh = () => {
     setRefreshing(true);
-    fetchPosts();
-    setRefreshing(false);
+    void fetchPosts(true);
   };
 
   // Autocomplete & Verse Fetching Logic
@@ -804,6 +833,8 @@ export default function FeedScreen() {
         contentContainerStyle={styles.listContainer}
         refreshing={refreshing}
         onRefresh={handleRefresh}
+        viewabilityConfig={viewability}
+        onViewableItemsChanged={recordViews}
         ListEmptyComponent={
           <View style={styles.emptyState}>
             <Text style={styles.emptyText}>

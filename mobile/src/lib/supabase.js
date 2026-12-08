@@ -29,6 +29,16 @@ const memoryStorage={
 };
 const storage=Platform.OS==='web'?(cookieBridge?createBrowserSessionStorage():memoryStorage):createSecureStorage(SecureStore,AsyncStorage);
 const client=createClient(supabaseUrl,supabaseAnonKey,{auth:{storage,autoRefreshToken:true,persistSession:true,detectSessionInUrl:false}});
+// Used only to identify the owner of the native read-only cache during an outage.
+export async function readNativeSessionOwner() {
+ if (Platform.OS === 'web') return null;
+ try {
+  const project = new URL(supabaseUrl).hostname.split('.')[0];
+  const saved = JSON.parse(await storage.getItem(`sb-${project}-auth-token`) || 'null');
+  const id = saved?.user?.id;
+  return saved?.access_token && saved?.refresh_token && /^[0-9a-f-]{36}$/i.test(id ?? '') ? { id } : null;
+ } catch { return null; }
+}
 export async function invokeDiaryFunction(name, body) {
  if(cookieBridge){
   const path=name==='secure-content'?'/api/content':name==='delete-account'?'/api/account-delete':null;

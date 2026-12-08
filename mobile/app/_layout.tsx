@@ -17,10 +17,14 @@ import {
   View,
   Text,
   ActivityIndicator,
+  Platform,
   StyleSheet,
   TouchableOpacity,
 } from "react-native";
-import { supabase } from "../src/lib/supabase";
+import { readNativeSessionOwner, supabase } from "../src/lib/supabase";
+import { cannotReachService } from "../src/lib/offline-feed.mjs";
+import { clearCachedDiaries } from "../src/lib/offline-feed-storage";
+import OfflineReading from "../components/OfflineReading";
 import StoreUpdateNotice from "../components/StoreUpdateNotice";
 import UpdateModal from "../components/UpdateModal";
 import { useOTAUpdate } from "../src/hooks/useOTAUpdate";
@@ -118,36 +122,56 @@ export default function RootLayout() {
   useEffect(() => {
     let authChanged = false,
       active = true;
-    supabase.auth.getUser().then(({ data: { user } }: any) => {
-      if (!active || authChanged) return;
-      userIdRef.current = user?.id || null;
-      setUser(user);
-      if (user) {
-        fetchProfile(user.id);
-      } else {
-        setLoading(false);
+    let authTimer: ReturnType<typeof setTimeout> | undefined;
+    async function bootstrap() {
+      const saved = await readNativeSessionOwner();
+      try {
+        const request = supabase.auth.getUser();
+        const { data, error } = Platform.OS === "web" ? await request : await Promise.race([
+          request,
+          new Promise<never>((_, reject) => {
+            authTimer = setTimeout(() => reject(Object.assign(new Error(), { name: "TimeoutError" })), 6500);
+          }),
+        ]);
+        if (!active || authChanged) return;
+        const owner = data.user ?? (cannotReachService(error) ? saved : null);
+        userIdRef.current = owner?.id ?? null;
+        setUser(owner);
+        if (data.user) void fetchProfile(data.user.id);
+        else if (!owner && saved) clearCachedDiaries(saved.id);
+      } catch (error) {
+        if (active && !authChanged && saved && cannotReachService(error)) {
+          userIdRef.current = saved.id;
+          setUser(saved);
+        }
+      } finally {
+        clearTimeout(authTimer);
+        if (active && !authChanged) setLoading(false);
       }
-    });
+    }
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event: string, session: any) => {
-      if (!active) return;
+      if (!active || (event === "INITIAL_SESSION" && Platform.OS !== "web")) return;
       authChanged = true;
+      const previous = userIdRef.current;
       const activeUser = session?.user ?? null;
+      if (event === "SIGNED_OUT" || (previous && previous !== activeUser?.id)) clearCachedDiaries();
       userIdRef.current = activeUser?.id || null;
-      setProfile(null);
+      if (previous !== userIdRef.current) setProfile(null);
       setUser(activeUser);
       if (activeUser) {
         setTimeout(() => fetchProfile(activeUser.id), 0);
       } else {
-        setProfile(null);
         setLoading(false);
       }
     });
+    void bootstrap();
 
     return () => {
       active = false;
+      clearTimeout(authTimer);
       userIdRef.current = null;
       subscription.unsubscribe();
     };
@@ -199,6 +223,9 @@ export default function RootLayout() {
           }
           verificationHold={verificationHold}
           onReady={() => user && fetchProfile(user.id)}
+          onDenied={Platform.OS === "web" ? undefined : (owner) => clearCachedDiaries(owner)}
+          renderOffline={Platform.OS === "web" ? undefined : (owner, refresh) =>
+            <OfflineReading key={owner} owner={owner} accent={accent} onRefresh={refresh} />}
         >
           <ActivityNotifications><AppNavigator accent={accent} verificationHold={verificationHold} /></ActivityNotifications>
         </EligibilityGate>
