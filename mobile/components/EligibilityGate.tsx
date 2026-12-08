@@ -16,6 +16,7 @@ import {
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronRight, Heart, LifeBuoy, LockKeyhole, LogOut, MailCheck, RefreshCw, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react-native";
+import { cannotReachService } from "../src/lib/offline-feed.mjs";
 import { supabase } from "../src/lib/supabase";
 import MfaSettings from "./MfaSettings";
 const MemberAccessContext = createContext(false);
@@ -28,6 +29,8 @@ export default function EligibilityGate({
   bypass = false,
   verificationHold = false,
   onReady,
+  onDenied,
+  renderOffline,
 }: {
   user: any;
   accent: string;
@@ -35,11 +38,13 @@ export default function EligibilityGate({
   bypass?: boolean;
   verificationHold?: boolean;
   onReady?: () => void;
+  onDenied?: (owner: string) => void;
+  renderOffline?: (owner: string, refresh: () => Promise<boolean>) => React.ReactNode;
 }) {
   const { top, bottom } = useSafeAreaInsets();
   const router = useRouter(),
     [status, setStatus] = useState<any>(null),
-    [issue, setIssue] = useState<{ account: string; kind: "email" | "retry" } | null>(null),
+    [issue, setIssue] = useState<{ account: string; kind: "email" | "retry" | "offline" } | null>(null),
     [retrying, setRetrying] = useState(false),
     [signingOut, setSigningOut] = useState(false);
   const generation = useRef(0),
@@ -48,24 +53,31 @@ export default function EligibilityGate({
     setStatus({ ...data, account: user.id });
     setIssue(null);
     if (data.ready && !ready.current) onReady?.();
+    if (!data.ready) onDenied?.(user.id);
     ready.current = !!data.ready;
   }
   async function load() {
     const g = ++generation.current;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12000);
+    const timeout = setTimeout(() => controller.abort(), renderOffline ? 8000 : 12000);
     try {
       const { data, error } = await supabase.rpc("eligibility_status").abortSignal(controller.signal);
       if (error) throw error;
       if (g === generation.current) receive(data);
+      return true;
     } catch (e) {
       if (g === generation.current) {
         const message = (e as { message?: string } | null)?.message;
-        setIssue({
-          account: user.id,
-          kind: message === "Confirm your email and sign in again" ? "email" : "retry",
-        });
+        const emailRequired = message === "Confirm your email and sign in again";
+        const offline = renderOffline && (controller.signal.aborted || cannotReachService(e));
+        if (emailRequired || (!offline && (e as { code?: string } | null)?.code === "42501")) {
+          ready.current = false;
+          setStatus(null);
+          onDenied?.(user.id);
+        }
+        setIssue({ account: user.id, kind: emailRequired ? "email" : offline ? "offline" : "retry" });
       }
+      return false;
     } finally {
       clearTimeout(timeout);
     }
@@ -79,6 +91,9 @@ export default function EligibilityGate({
       listener = AppState.addEventListener("change", (s) => {
         if (s === "active") load();
       }),
+      offlineRequested = DeviceEventEmitter.addListener("diary-feed-offline", (owner) => {
+        if (renderOffline && owner === user.id) setIssue({ account: owner, kind: "offline" });
+      }),
       completed = DeviceEventEmitter.addListener(
         "diary-eligibility-changed",
         (e) => {
@@ -90,6 +105,7 @@ export default function EligibilityGate({
       clearInterval(timer);
       listener.remove();
       completed.remove();
+      offlineRequested.remove();
     };
   }, [user?.id]);
   useEffect(() => {
@@ -97,7 +113,8 @@ export default function EligibilityGate({
       router.replace("/(auth)/complete-registration");
   }, [status, bypass, user?.id]);
   // A public-route bypass affects the panel only; it never grants member access.
-  const canAccess = !!(user && status?.account === user.id && status.ready);
+  const showOffline = !!(renderOffline && !verificationHold && issue?.account === user?.id && issue?.kind === "offline");
+  const canAccess = !!(user && status?.account === user.id && status.ready && !showOffline);
   const current = status?.account === user?.id ? status : null;
   const error = issue?.account === user?.id ? issue?.kind : null;
   const checking = (!current || current.setup_required) && !error;
@@ -143,7 +160,7 @@ export default function EligibilityGate({
       <View style={{ flex: 1, display: "none" }} pointerEvents="none">
         {children}
       </View>
-      {checking ? (
+      {showOffline ? renderOffline?.(user.id, load) : checking ? (
         <View style={s.loading} accessibilityLabel="Opening Bible Diaries" accessibilityState={{ busy: true }}>
           <ActivityIndicator color={accent} />
         </View>

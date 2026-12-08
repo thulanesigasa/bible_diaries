@@ -10,7 +10,7 @@ const ts = mobileRequire('typescript');
 
 // Render the actual gate and navigator together. The router double records
 // screen mounting; a hidden View does not prevent these child effects.
-function renderStartup(user, status, bypass = false, verificationHold = false, issue = null) {
+function renderStartup(user, status, bypass = false, verificationHold = false, issue = null, offline = false) {
   const mounted = [];
   const View = ({ children }) => React.createElement('div', null, children);
   const Stack = ({ children }) => React.createElement(React.Fragment, null, children);
@@ -22,6 +22,7 @@ function renderStartup(user, status, bypass = false, verificationHold = false, i
     'react-native': { View, Text: View, TouchableOpacity: View, ActivityIndicator: View, Image: View, StyleSheet: { create: s => s } },
     'expo-router': { Stack, useRouter: () => ({ replace() {} }), useSegments: () => ['(auth)', 'login'] },
     './KeyboardForm': { KeyboardForm: View },
+    '../src/lib/offline-feed.mjs': { cannotReachService: () => false },
     '../src/lib/supabase': { supabase: {} },
     './MfaSettings': { default: View, __esModule: true },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
@@ -48,7 +49,7 @@ function renderStartup(user, status, bypass = false, verificationHold = false, i
   const gate = load('EligibilityGate');
   mocks['./EligibilityGate'] = gate;
   const Navigator = load('AppNavigator').default;
-  const markup = renderToStaticMarkup(React.createElement(gate.default, { user, bypass, verificationHold, accent: '#0EA5E9' }, React.createElement(Navigator, { accent: '#0EA5E9', verificationHold })));
+  const markup = renderToStaticMarkup(React.createElement(gate.default, { user, bypass, verificationHold, accent: '#0EA5E9', renderOffline: offline ? () => React.createElement('div', null, 'Offline reading') : undefined }, React.createElement(Navigator, { accent: '#0EA5E9', verificationHold })));
   return { mounted, markup };
 }
 
@@ -105,4 +106,15 @@ test('account check errors show the right recovery action without unlocking memb
   assert.match(retry.markup, /Couldn’t check access.*Check again/);
   assert.doesNotMatch(retry.markup, /Back to sign in/);
   assert.equal(retry.mounted.includes('(tabs)'), false);
+});
+
+test('offline reading replaces member routes without bypassing access checks', () => {
+  const user = { id: 'alice' };
+  const transport = { account: 'alice', kind: 'offline' };
+  const cached = renderStartup(user, { account: 'alice', ready: true }, false, false, transport, true);
+  assert.match(cached.markup, /Offline reading/);
+  assert.equal(cached.mounted.includes('(tabs)'), false);
+  assert.equal(cached.mounted.includes('post/[id]'), false);
+  const unrelated = renderStartup({ id: 'bob' }, null, false, false, transport, true);
+  assert.doesNotMatch(unrelated.markup, /Offline reading/);
 });
